@@ -72,13 +72,37 @@ export interface ManagedNode {
   localName?: string;
   type?: string;
   attributes?: NamedNodeMap;
+  childElementCount?: number;
+  innerHTML?: string;
+  textContent?: string | null;
+  getAttribute?(name: string): string | null;
+  hasAttribute?(name: string): boolean;
   querySelectorAll?(selectors: string): NodeListOf<Element>;
   hasChildNodes(): boolean;
   childNodes: NodeListOf<ChildNode>;
+  firstChild: ChildNode | null;
   parentNode: ParentNode | null;
   nextSibling: ChildNode | null;
   isEqualNode(otherNode: Node | null): boolean;
   remove?(): void;
+}
+
+/**
+ * Check whether `target` already contains a single Text node with exact value `text`
+ * (or has no children when `text === ''`).
+ */
+export function hasExactTextContent(
+  target: Pick<ManagedNode, 'childNodes' | 'firstChild'>,
+  text: string,
+): boolean {
+  if (text === '') {
+    return target.childNodes.length === 0;
+  }
+  return (
+    target.childNodes.length === 1 &&
+    target.firstChild?.nodeType === TEXT_NODE &&
+    target.firstChild.nodeValue === text
+  );
 }
 
 /**
