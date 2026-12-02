@@ -5,7 +5,7 @@
  * 1. Deferring DOM-mutating applyProps() from constructor() to connectedCallback() (WHATWG HTML §4.13.2)
  *    + reconciler reading props directly from unconnected managed throwaway nodes
  * 2. Preserving native `content` properties on HTMLTemplateElement and HTMLMetaElement
- * 3. Closed Shadow DOM (`shadow: 'closed'`) rendering, reconciliation, clearing, and slotting
+ * 3. Closed Shadow DOM (`attachShadow({ mode: 'closed' })` / `static shadowRootOptions`) rendering, reconciliation, clearing, and slotting
  * 4. Standard lazy property upgrade (preserving pre-upgrade own properties)
  * 5. Preserving inherited `Base.observedAttributes` (deduplicated)
  *
@@ -373,17 +373,19 @@ Deno.test({
     );
 
     // =========================================================================
-    // 3. Closed Shadow DOM (`shadow: 'closed'`)
+    // 3. Closed Shadow DOM (`attachShadow` / `static shadowRootOptions`)
     // =========================================================================
 
-    await t.step('shadow: closed renders, reconciles, clears, and slots inside closed ShadowRoot', async () => {
-      await loadTestPage(ctx.page, {
-        code: `
+    await t.step(
+      'static shadowRootOptions closed renders, reconciles, clears, and slots inside closed ShadowRoot',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
           class ClosedCounter extends HTMLPropsMixin(HTMLElement, {
-            shadow: 'closed',
             count: prop(1),
             visible: prop(true),
           }) {
+            static shadowRootOptions: ShadowRootInit = { mode: 'closed' };
             spanRef = ref<HTMLSpanElement>();
             slotRef = ref<HTMLSlotElement>();
 
@@ -401,7 +403,7 @@ Deno.test({
           }
           ClosedCounter.define('whatwg-closed-counter');
 
-          // Multi-level subclass inheriting shadow: 'closed' must not attachShadow twice
+          // Multi-level subclass inheriting static shadowRootOptions must not attachShadow twice
           class SubClosedCounter extends HTMLPropsMixin(ClosedCounter, {
             extra: prop('sub'),
           }) {}
@@ -431,129 +433,130 @@ Deno.test({
 
           (window as any).testData = { el, sub, host };
         `,
-      });
+        });
 
-      const result = await ctx.page.evaluate(async () => {
-        const { el, sub, host } = (window as any).testData;
-        const span = el.spanRef.current as HTMLSpanElement;
-        const root = span?.getRootNode() as ShadowRoot;
+        const result = await ctx.page.evaluate(async () => {
+          const { el, sub, host } = (window as any).testData;
+          const span = el.spanRef.current as HTMLSpanElement;
+          const root = span?.getRootNode() as ShadowRoot;
 
-        const initial = {
-          publicShadowRootIsNull: el.shadowRoot === null,
-          lightDomCount: el.childNodes.length,
-          rootIsShadowRoot: root instanceof ShadowRoot,
-          rootMode: root?.mode,
-          rootHostMatches: root?.host === el,
-          spanText: span?.textContent,
-          rootChildCount: root?.childNodes.length,
-        };
+          const initial = {
+            publicShadowRootIsNull: el.shadowRoot === null,
+            lightDomCount: el.childNodes.length,
+            rootIsShadowRoot: root instanceof ShadowRoot,
+            rootMode: root?.mode,
+            rootHostMatches: root?.host === el,
+            spanText: span?.textContent,
+            rootChildCount: root?.childNodes.length,
+          };
 
-        // Reconcile update inside closed shadow root
-        el.count = 2;
-        await Promise.resolve();
-        const afterUpdate = {
-          sameSpan: el.spanRef.current === span,
-          spanText: span.textContent,
-          lightDomCount: el.childNodes.length,
-          publicShadowRootIsNull: el.shadowRoot === null,
-        };
+          // Reconcile update inside closed shadow root
+          el.count = 2;
+          await Promise.resolve();
+          const afterUpdate = {
+            sameSpan: el.spanRef.current === span,
+            spanText: span.textContent,
+            lightDomCount: el.childNodes.length,
+            publicShadowRootIsNull: el.shadowRoot === null,
+          };
 
-        // Clear render() -> closed shadow root clears, Light DOM stays untouched
-        el.visible = false;
-        await Promise.resolve();
-        const afterClear = {
-          spanDisconnected: !span.isConnected,
-          rootChildCount: root.childNodes.length,
-          lightDomCount: el.childNodes.length,
-        };
+          // Clear render() -> closed shadow root clears, Light DOM stays untouched
+          el.visible = false;
+          await Promise.resolve();
+          const afterClear = {
+            spanDisconnected: !span.isConnected,
+            rootChildCount: root.childNodes.length,
+            lightDomCount: el.childNodes.length,
+          };
 
-        // Restore render()
-        el.visible = true;
-        el.count = 3;
-        await Promise.resolve();
-        const afterRestore = {
-          rootChildCount: root.childNodes.length,
-          newSpanText: el.spanRef.current?.textContent,
-          lightDomCount: el.childNodes.length,
-        };
+          // Restore render()
+          el.visible = true;
+          el.count = 3;
+          await Promise.resolve();
+          const afterRestore = {
+            rootChildCount: root.childNodes.length,
+            newSpanText: el.spanRef.current?.textContent,
+            lightDomCount: el.childNodes.length,
+          };
 
-        // Subclass with inherited closed shadow root
-        const subSpan = sub.spanRef.current as HTMLSpanElement;
-        const subRoot = subSpan?.getRootNode() as ShadowRoot;
-        const subState = {
-          publicShadowRootIsNull: sub.shadowRoot === null,
-          rootIsShadowRoot: subRoot instanceof ShadowRoot,
-          rootMode: subRoot?.mode,
-          lightDomCount: sub.childNodes.length,
-          text: subSpan?.textContent,
-        };
+          // Subclass with inherited closed shadow root
+          const subSpan = sub.spanRef.current as HTMLSpanElement;
+          const subRoot = subSpan?.getRootNode() as ShadowRoot;
+          const subState = {
+            publicShadowRootIsNull: sub.shadowRoot === null,
+            rootIsShadowRoot: subRoot instanceof ShadowRoot,
+            rootMode: subRoot?.mode,
+            lightDomCount: sub.childNodes.length,
+            text: subSpan?.textContent,
+          };
 
-        // Slotted Light DOM content with closed shadow root: omitting content clears Light DOM only
-        const nestedClosed = host.firstElementChild as any;
-        const nestedSpan = nestedClosed.spanRef.current as HTMLSpanElement;
-        const nestedLightBefore = nestedClosed.childNodes.length;
-        host.withSlotted = false;
-        await Promise.resolve();
-        const nestedLightAfter = nestedClosed.childNodes.length;
-        const nestedShadowPreserved = nestedSpan.isConnected && nestedSpan.textContent === 'Count: 1';
+          // Slotted Light DOM content with closed shadow root: omitting content clears Light DOM only
+          const nestedClosed = host.firstElementChild as any;
+          const nestedSpan = nestedClosed.spanRef.current as HTMLSpanElement;
+          const nestedLightBefore = nestedClosed.childNodes.length;
+          host.withSlotted = false;
+          await Promise.resolve();
+          const nestedLightAfter = nestedClosed.childNodes.length;
+          const nestedShadowPreserved = nestedSpan.isConnected && nestedSpan.textContent === 'Count: 1';
 
-        return {
-          initial,
-          afterUpdate,
-          afterClear,
-          afterRestore,
-          subState,
-          nestedLightBefore,
-          nestedLightAfter,
-          nestedShadowPreserved,
-        };
-      });
+          return {
+            initial,
+            afterUpdate,
+            afterClear,
+            afterRestore,
+            subState,
+            nestedLightBefore,
+            nestedLightAfter,
+            nestedShadowPreserved,
+          };
+        });
 
-      assertEquals(result.initial, {
-        publicShadowRootIsNull: true,
-        lightDomCount: 0,
-        rootIsShadowRoot: true,
-        rootMode: 'closed',
-        rootHostMatches: true,
-        spanText: 'Count: 1',
-        rootChildCount: 2,
-      });
-      assertEquals(result.afterUpdate, {
-        sameSpan: true,
-        spanText: 'Count: 2',
-        lightDomCount: 0,
-        publicShadowRootIsNull: true,
-      });
-      assertEquals(result.afterClear, {
-        spanDisconnected: true,
-        rootChildCount: 0,
-        lightDomCount: 0,
-      });
-      assertEquals(result.afterRestore, {
-        rootChildCount: 2,
-        newSpanText: 'Count: 3',
-        lightDomCount: 0,
-      });
-      assertEquals(result.subState, {
-        publicShadowRootIsNull: true,
-        rootIsShadowRoot: true,
-        rootMode: 'closed',
-        lightDomCount: 0,
-        text: 'Count: 1',
-      });
-      assertEquals(result.nestedLightBefore, 1);
-      assertEquals(result.nestedLightAfter, 0);
-      assertEquals(result.nestedShadowPreserved, true);
-    });
+        assertEquals(result.initial, {
+          publicShadowRootIsNull: true,
+          lightDomCount: 0,
+          rootIsShadowRoot: true,
+          rootMode: 'closed',
+          rootHostMatches: true,
+          spanText: 'Count: 1',
+          rootChildCount: 2,
+        });
+        assertEquals(result.afterUpdate, {
+          sameSpan: true,
+          spanText: 'Count: 2',
+          lightDomCount: 0,
+          publicShadowRootIsNull: true,
+        });
+        assertEquals(result.afterClear, {
+          spanDisconnected: true,
+          rootChildCount: 0,
+          lightDomCount: 0,
+        });
+        assertEquals(result.afterRestore, {
+          rootChildCount: 2,
+          newSpanText: 'Count: 3',
+          lightDomCount: 0,
+        });
+        assertEquals(result.subState, {
+          publicShadowRootIsNull: true,
+          rootIsShadowRoot: true,
+          rootMode: 'closed',
+          lightDomCount: 0,
+          text: 'Count: 1',
+        });
+        assertEquals(result.nestedLightBefore, 1);
+        assertEquals(result.nestedLightAfter, 0);
+        assertEquals(result.nestedShadowPreserved, true);
+      },
+    );
 
     await t.step(
-      'shadow: closed via constructor, static shadow, ShadowRootInit, and Declarative Shadow DOM',
+      'closed ShadowRoot via static shadowRootOptions, constructor attachShadow, base class attachShadow, and Declarative Shadow DOM',
       async () => {
         await loadTestPage(ctx.page, {
           body: '<whatwg-dsd-el id="dsd"><template shadowrootmode="open"><span>SSR</span></template></whatwg-dsd-el>',
           code: `
           class StaticClosedEl extends HTMLPropsMixin(HTMLElement) {
-            static shadow = 'closed';
+            static shadowRootOptions: ShadowRootInit = { mode: 'closed' };
             spanRef = ref<HTMLSpanElement>();
             render() {
               return new Span({ ref: this.spanRef, textContent: 'Static Closed' });
@@ -563,13 +566,32 @@ Deno.test({
 
           class CtorClosedEl extends HTMLPropsMixin(HTMLElement) {
             spanRef = ref<HTMLSpanElement>();
+            constructor(props?: any) {
+              super(props);
+              this.attachShadow({ mode: 'closed', delegatesFocus: true });
+            }
             render() {
               return new Span({ ref: this.spanRef, textContent: 'Ctor Closed' });
             }
           }
           CtorClosedEl.define('whatwg-ctor-closed');
 
-          class DsdEl extends HTMLPropsMixin(HTMLElement, { shadow: true }) {
+          class NativeClosedBase extends HTMLElement {
+            constructor() {
+              super();
+              this.attachShadow({ mode: 'closed' });
+            }
+          }
+          class WrappedClosedBase extends HTMLPropsMixin(NativeClosedBase) {
+            spanRef = ref<HTMLSpanElement>();
+            render() {
+              return new Span({ ref: this.spanRef, textContent: 'Base Closed' });
+            }
+          }
+          WrappedClosedBase.define('whatwg-base-closed');
+
+          class DsdEl extends HTMLPropsMixin(HTMLElement) {
+            static shadowRootOptions: ShadowRootInit = { mode: 'open' };
             render() {
               return new Span({ textContent: 'Hydrated DSD' });
             }
@@ -579,17 +601,17 @@ Deno.test({
           const s = new StaticClosedEl();
           document.body.appendChild(s);
 
-          const c = new CtorClosedEl({ shadow: 'closed' });
+          const c = new CtorClosedEl();
           document.body.appendChild(c);
 
-          const initClosed = new CtorClosedEl({ shadow: { mode: 'closed', delegatesFocus: true } });
-          document.body.appendChild(initClosed);
+          const b = new WrappedClosedBase();
+          document.body.appendChild(b);
 
           const dsd = document.getElementById('dsd') as HTMLElement;
 
           const sRoot = s.spanRef.current?.getRootNode() as ShadowRoot;
           const cRoot = c.spanRef.current?.getRootNode() as ShadowRoot;
-          const initRoot = initClosed.spanRef.current?.getRootNode() as ShadowRoot;
+          const bRoot = b.spanRef.current?.getRootNode() as ShadowRoot;
 
           (window as any).result = {
             staticNull: s.shadowRoot === null,
@@ -598,11 +620,13 @@ Deno.test({
             staticLightCount: s.childNodes.length,
             ctorNull: c.shadowRoot === null,
             ctorMode: cRoot?.mode,
+            ctorDelegatesFocus: cRoot?.delegatesFocus,
             ctorText: c.spanRef.current?.textContent,
             ctorLightCount: c.childNodes.length,
-            initNull: initClosed.shadowRoot === null,
-            initMode: initRoot?.mode,
-            initDelegatesFocus: initRoot?.delegatesFocus,
+            baseNull: b.shadowRoot === null,
+            baseMode: bRoot?.mode,
+            baseText: b.spanRef.current?.textContent,
+            baseLightCount: b.childNodes.length,
             dsdHasOpenShadow: dsd.shadowRoot !== null && dsd.shadowRoot.mode === 'open',
             dsdText: dsd.shadowRoot?.textContent,
             dsdLightCount: dsd.childNodes.length,
@@ -618,11 +642,13 @@ Deno.test({
           staticLightCount: 0,
           ctorNull: true,
           ctorMode: 'closed',
+          ctorDelegatesFocus: true,
           ctorText: 'Ctor Closed',
           ctorLightCount: 0,
-          initNull: true,
-          initMode: 'closed',
-          initDelegatesFocus: true,
+          baseNull: true,
+          baseMode: 'closed',
+          baseText: 'Base Closed',
+          baseLightCount: 0,
           dsdHasOpenShadow: true,
           dsdText: 'Hydrated DSD',
           dsdLightCount: 0,

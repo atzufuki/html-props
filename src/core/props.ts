@@ -13,7 +13,6 @@ const RESERVED_PROPS = new Set([
   'textContent',
   'children',
   'content',
-  'shadow',
 ]);
 
 const URL_REFLECTED_PROPS = new Set([

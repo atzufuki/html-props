@@ -10,13 +10,13 @@ export interface HTMLPropsElementConstructor<
   P = {},
   IP = P,
 > {
+  shadowRootOptions?: ShadowRootInit;
   new (
     props?: Omit<Partial<InstanceType<T>>, 'style' | 'children'> & {
       style?: Partial<CSSStyleDeclaration> | string;
       ref?: RefObject<any> | ((el: InstanceType<T>) => void);
       children?: any;
       content?: any;
-      shadow?: boolean | 'open' | 'closed' | ShadowRootInit;
     } & P,
     ...args: any[]
   ): InstanceType<T> & IP & {
@@ -35,6 +35,10 @@ export interface HTMLPropsElementConstructor<
     options?: any,
   ): HTMLPropsElementConstructor<T, P, IP> & Pick<T, keyof T>;
 }
+
+// Captures ShadowRoots attached via this.attachShadow() inside a Base class constructor
+// before HTMLPropsElement finishes super() and creates its PropsController.
+const pendingShadowRoots = new WeakMap<object, ShadowRoot>();
 
 export function HTMLPropsMixin<
   T extends Constructor,
@@ -57,6 +61,10 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
   class HTMLPropsElement extends Base {
     // Marker to identify classes created by HTMLPropsMixin
     static [HTML_PROPS_MIXIN] = true;
+
+    // Optional class-level declarative Shadow DOM options (e.g., `{ mode: 'open' }`).
+    // Declared without an initializer so inherited static definitions on Base are not shadowed.
+    declare static shadowRootOptions?: ShadowRootInit;
 
     // Single Symbol property to avoid any conflicts
     declare [PROPS_CONTROLLER]: PropsController;
@@ -89,28 +97,30 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
       // Create controller with props config
       const propsConfig = (this.constructor as any).__propsConfig as PropsConfig || {};
 
-      // Handle declarative shadow DOM option
-      const shadowPropConfig = propsConfig.shadow;
-      let defaultShadow: any = undefined;
-      if (shadowPropConfig !== undefined) {
-        if (isPropConfig(shadowPropConfig)) {
-          defaultShadow = shadowPropConfig.default;
-        } else {
-          defaultShadow = shadowPropConfig;
-        }
+      // Preserve any ShadowRoot already attached by a Base constructor or parent mixin
+      const pendingShadowRoot = pendingShadowRoots.get(this) ?? null;
+      if (pendingShadowRoot) {
+        pendingShadowRoots.delete(this);
       }
+      const existingShadowRoot = this[PROPS_CONTROLLER]?.getShadowRoot() ?? pendingShadowRoot;
 
-      const existingShadowRoot = this[PROPS_CONTROLLER]?.getShadowRoot() ?? null;
-      let shadowRoot: ShadowRoot | null = existingShadowRoot;
-      const shadowOpt = props.shadow ?? (this.constructor as any).shadow ?? defaultShadow;
-      if (shadowOpt && !shadowRoot && !this.shadowRoot) {
-        const shadowInit = typeof shadowOpt === 'object'
-          ? shadowOpt
-          : { mode: (shadowOpt === 'closed' || shadowOpt === 'open') ? shadowOpt : 'open' };
-        shadowRoot = this.attachShadow(shadowInit);
+      this[PROPS_CONTROLLER] = new PropsController(this, propsConfig, props, existingShadowRoot);
+
+      // Handle class-level declarative Shadow DOM (`static shadowRootOptions`)
+      const shadowRootOptions = (this.constructor as { shadowRootOptions?: ShadowRootInit }).shadowRootOptions;
+      if (shadowRootOptions && !existingShadowRoot && !this.shadowRoot) {
+        this.attachShadow(shadowRootOptions);
       }
+    }
 
-      this[PROPS_CONTROLLER] = new PropsController(this, propsConfig, props, shadowRoot);
+    override attachShadow(init: ShadowRootInit): ShadowRoot {
+      const root = super.attachShadow(init);
+      if (this[PROPS_CONTROLLER]) {
+        this[PROPS_CONTROLLER].setShadowRoot(root);
+      } else {
+        pendingShadowRoots.set(this, root);
+      }
+      return root;
     }
 
     override connectedCallback() {

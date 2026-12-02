@@ -822,11 +822,11 @@ Deno.test({
           import { Link, Style } from './src/built-ins/mod.ts';
 
           class StyledDropdown extends HTMLPropsMixin(HTMLElement, {
-            shadow: true,
             open: prop(false),
             stylesheetHref: prop('/static-theme.css'),
             cssText: prop('.menu { display: none; }'),
           }) {
+            static shadowRootOptions: ShadowRootInit = { mode: 'open' };
             render() {
               return new Div({
                 className: \`dropdown \${this.open ? 'open' : ''}\`,

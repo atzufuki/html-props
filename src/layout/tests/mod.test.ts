@@ -149,6 +149,307 @@ Deno.test({
       assertEquals(result.padding, '10px');
     });
 
+    await t.step('Container applies boxShadow without attaching ShadowRoot or hiding Light DOM children', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          const container = new Container({
+            shadow: '0 2px 4px rgba(0, 0, 0, 0.2)',
+            content: new Div({ textContent: 'Hello' }),
+          });
+          document.body.appendChild(container);
+          (window as any).testContainer = container;
+        `,
+      });
+
+      const result = await ctx.page.evaluate(() => {
+        const container = (window as any).testContainer;
+        const child = container.firstElementChild as HTMLElement | null;
+        return {
+          hasShadowRoot: container.shadowRoot !== null,
+          boxShadow: container.style.boxShadow,
+          computedBoxShadow: getComputedStyle(container).boxShadow,
+          childCount: container.children.length,
+          childText: child?.textContent ?? null,
+          childRectHeight: child ? child.getBoundingClientRect().height : 0,
+        };
+      });
+
+      assertEquals(result.hasShadowRoot, false);
+      assertEquals(result.boxShadow !== '', true);
+      assertEquals(result.computedBoxShadow !== 'none', true);
+      assertEquals(result.childCount, 1);
+      assertEquals(result.childText, 'Hello');
+      assertEquals(result.childRectHeight > 0, true);
+    });
+
+    await t.step('Container clears inline styles when props reset to empty strings', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          const container = new Container({
+            width: '120px',
+            height: '80px',
+            padding: '10px',
+            margin: '5px',
+            color: 'red',
+            border: '1px solid black',
+            radius: '4px',
+            shadow: '0 2px 4px black',
+            alignment: 'center',
+            content: new Div({ textContent: 'Box' }),
+          });
+          document.body.appendChild(container);
+          (window as any).testContainer = container;
+        `,
+      });
+
+      const result = await ctx.page.evaluate(async () => {
+        const c = (window as any).testContainer;
+        const before = {
+          width: c.style.width,
+          height: c.style.height,
+          padding: c.style.padding,
+          margin: c.style.margin,
+          backgroundColor: c.style.backgroundColor,
+          border: c.style.border,
+          borderRadius: c.style.borderRadius,
+          boxShadow: c.style.boxShadow !== '',
+          display: c.style.display,
+          placeItems: c.style.placeItems,
+          justifyContent: c.style.justifyContent,
+          alignItems: c.style.alignItems,
+        };
+
+        c.width = '';
+        c.height = '';
+        c.padding = '';
+        c.margin = '';
+        c.color = '';
+        c.border = '';
+        c.radius = '';
+        c.shadow = '';
+        c.alignment = '';
+        await Promise.resolve();
+
+        const after = {
+          width: c.style.width,
+          height: c.style.height,
+          padding: c.style.padding,
+          margin: c.style.margin,
+          backgroundColor: c.style.backgroundColor,
+          border: c.style.border,
+          borderRadius: c.style.borderRadius,
+          boxShadow: c.style.boxShadow,
+          display: c.style.display,
+          placeItems: c.style.placeItems,
+          justifyContent: c.style.justifyContent,
+          alignItems: c.style.alignItems,
+        };
+
+        return { before, after };
+      });
+
+      assertEquals(result.before.width, '120px');
+      assertEquals(result.before.height, '80px');
+      assertEquals(result.before.padding, '10px');
+      assertEquals(result.before.margin, '5px');
+      assertEquals(result.before.backgroundColor, 'red');
+      assertEquals(result.before.border, '1px solid black');
+      assertEquals(result.before.borderRadius, '4px');
+      assertEquals(result.before.boxShadow, true);
+      assertEquals(result.before.display, 'grid');
+      assertEquals(
+        result.before.placeItems === 'center center' || result.before.placeItems === 'center',
+        true,
+      );
+      // `place-items` is a CSS shorthand for `align-items` + `justify-items`; `justifyContent` must remain untouched
+      assertEquals(result.before.justifyContent, '');
+
+      assertEquals(result.after, {
+        width: '',
+        height: '',
+        padding: '',
+        margin: '',
+        backgroundColor: '',
+        border: '',
+        borderRadius: '',
+        boxShadow: '',
+        display: 'block',
+        placeItems: '',
+        justifyContent: '',
+        alignItems: '',
+      });
+    });
+
+    await t.step(
+      'Container preserves alignment across parent style morphs and respects explicit style overrides',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          class Host extends HTMLPropsMixin(HTMLElement, {
+            dimmed: prop(false),
+            aligned: prop(true),
+          }) {
+            render() {
+              return [
+                new Container({
+                  dataset: { key: 'aligned-box' },
+                  alignment: this.aligned ? 'center' : '',
+                  style: { opacity: this.dimmed ? '0.5' : '1' },
+                  content: new Div({ textContent: 'Centered' }),
+                }),
+                new Container({
+                  dataset: { key: 'custom-style-box' },
+                  style: {
+                    display: 'flex',
+                    height: '100%',
+                    border: '1px solid blue',
+                    boxShadow: '0 1px 2px black',
+                  },
+                  content: new Div({ textContent: 'Styled' }),
+                }),
+              ];
+            }
+          }
+          Host.define('container-morph-host');
+
+          const host = new Host();
+          document.body.appendChild(host);
+          (window as any).testHost = host;
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const host = (window as any).testHost;
+          const alignedBox = host.querySelector('[data-key="aligned-box"]') as HTMLElement;
+          const customBox = host.querySelector('[data-key="custom-style-box"]') as HTMLElement;
+
+          const initialAligned = {
+            display: alignedBox.style.display,
+            placeItems: alignedBox.style.placeItems,
+            opacity: alignedBox.style.opacity,
+          };
+
+          const initialCustom = {
+            display: customBox.style.display,
+            height: customBox.style.height,
+            border: customBox.style.border,
+            hasBoxShadow: customBox.style.boxShadow !== '',
+          };
+
+          // Morph parent style while alignment stays 'center'
+          host.dimmed = true;
+          await Promise.resolve();
+
+          const afterStyleMorph = {
+            sameNode: host.querySelector('[data-key="aligned-box"]') === alignedBox,
+            display: alignedBox.style.display,
+            placeItems: alignedBox.style.placeItems,
+            opacity: alignedBox.style.opacity,
+          };
+
+          // Now clear alignment via parent morph
+          host.aligned = false;
+          await Promise.resolve();
+          await Promise.resolve();
+
+          const afterClearAlign = {
+            display: alignedBox.style.display,
+            placeItems: alignedBox.style.placeItems,
+            opacity: alignedBox.style.opacity,
+          };
+
+          return { initialAligned, initialCustom, afterStyleMorph, afterClearAlign };
+        });
+
+        assertEquals(result.initialAligned.display, 'grid');
+        assertEquals(
+          result.initialAligned.placeItems === 'center center' || result.initialAligned.placeItems === 'center',
+          true,
+        );
+        assertEquals(result.initialAligned.opacity, '1');
+
+        assertEquals(result.initialCustom, {
+          display: 'flex',
+          height: '100%',
+          border: '1px solid blue',
+          hasBoxShadow: true,
+        });
+
+        assertEquals(result.afterStyleMorph.sameNode, true);
+        assertEquals(result.afterStyleMorph.display, 'grid');
+        assertEquals(
+          result.afterStyleMorph.placeItems === 'center center' || result.afterStyleMorph.placeItems === 'center',
+          true,
+        );
+        assertEquals(result.afterStyleMorph.opacity, '0.5');
+
+        assertEquals(result.afterClearAlign, {
+          display: 'block',
+          placeItems: '',
+          opacity: '0.5',
+        });
+      },
+    );
+
+    await t.step('SizedBox clears inline styles when props reset to empty strings', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          import { SizedBox } from "./src/layout/mod.ts";
+
+          class SizedHost extends HTMLPropsMixin(HTMLElement, {
+            sized: prop(true),
+          }) {
+            render() {
+              return new SizedBox(
+                this.sized
+                  ? { dataset: { key: 'sb' }, width: '64px', height: '32px' }
+                  : { dataset: { key: 'sb' } },
+              );
+            }
+          }
+          SizedHost.define('sized-box-clear-host');
+
+          const box = new SizedBox({ width: '100px', height: '40px' });
+          document.body.appendChild(box);
+
+          const styledBox = new SizedBox({ style: { width: '50px' } });
+          document.body.appendChild(styledBox);
+
+          const host = new SizedHost();
+          document.body.appendChild(host);
+
+          (window as any).testSized = { box, styledBox, host };
+        `,
+      });
+
+      const result = await ctx.page.evaluate(async () => {
+        const { box, styledBox, host } = (window as any).testSized;
+        const before = { width: box.style.width, height: box.style.height };
+
+        box.width = '';
+        box.height = '';
+        await Promise.resolve();
+        const after = { width: box.style.width, height: box.style.height };
+
+        const styledWidth = styledBox.style.width;
+
+        const morphed = host.querySelector('[data-key="sb"]') as HTMLElement;
+        const morphedBefore = { width: morphed.style.width, height: morphed.style.height };
+        host.sized = false;
+        await Promise.resolve();
+        await Promise.resolve();
+        const morphedAfter = { width: morphed.style.width, height: morphed.style.height };
+
+        return { before, after, styledWidth, morphedBefore, morphedAfter };
+      });
+
+      assertEquals(result.before, { width: '100px', height: '40px' });
+      assertEquals(result.after, { width: '', height: '' });
+      assertEquals(result.styledWidth, '50px');
+      assertEquals(result.morphedBefore, { width: '64px', height: '32px' });
+      assertEquals(result.morphedAfter, { width: '', height: '' });
+    });
+
     await t.step('MediaQuery updates on resize', async () => {
       await loadTestPage(ctx.page, {
         code: `
