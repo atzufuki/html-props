@@ -1,12 +1,29 @@
 import type { Signal } from '@html-props/signals';
-import type { HTMLElementLike, PropsConfig } from './types.ts';
+import type { HTMLElementLike, PropsConfig, StyleProp } from './types.ts';
 
 // Unique symbols to avoid any property name conflicts
-export const PROPS_CONTROLLER: symbol = Symbol.for('html-props:controller');
-export const HTML_PROPS_MIXIN: symbol = Symbol.for('html-props:mixin');
+export const PROPS_CONTROLLER = Symbol.for('html-props:controller');
+export const HTML_PROPS_MIXIN = Symbol.for('html-props:mixin');
+export const INTRINSIC_PROPS = Symbol.for('html-props:intrinsic');
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
+
+/** Tracked metadata for a JS property applied to an intrinsic JSX element */
+export interface IntrinsicTrackedProp {
+  existed: boolean;
+  initialValue: unknown;
+  value: unknown;
+}
+
+/** Metadata attached to intrinsic JSX elements so reconciliation can morph live state */
+export interface IntrinsicElementMeta {
+  props: Map<string, IntrinsicTrackedProp>;
+  inlineEvents: Map<string, unknown>;
+  customListeners: Map<string, EventListener>;
+  ref: Props['ref'] | null;
+  postChildrenProps?: Map<string, unknown>;
+}
 
 /** Props passed to constructor or applyProps */
 export interface Props {
@@ -16,7 +33,7 @@ export interface Props {
       current: HTMLElementLike | null;
     }
     | null;
-  style?: Partial<CSSStyleDeclaration> | string;
+  style?: StyleProp;
   dataset?: Record<string, string | undefined>;
   innerHTML?: string;
   textContent?: string;
@@ -64,15 +81,17 @@ export interface ManagedController {
   applyCustomProps(props: Props): boolean;
 }
 
-/** Node that may have a PropsController attached */
+/** Node that may have a PropsController or intrinsic JSX metadata attached */
 export interface ManagedNode {
   [PROPS_CONTROLLER]?: ManagedController;
+  [INTRINSIC_PROPS]?: IntrinsicElementMeta;
   nodeType: number;
   nodeValue: string | null;
   isConnected?: boolean;
   dataset?: DOMStringMap;
   id?: string;
   localName?: string;
+  namespaceURI?: string | null;
   type?: string;
   attributes?: NamedNodeMap;
   childElementCount?: number;

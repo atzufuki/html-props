@@ -1167,6 +1167,100 @@ Deno.test({
       assertEquals(result.afterRestore, { count: 1, text: 'Shadow Content' });
     });
 
+    await t.step('applyDataset coerces non-string values with String() to avoid redundant DOM writes', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          class DatasetCoerceHost extends HTMLPropsMixin(HTMLElement, {
+            tick: prop(0),
+            count: prop(42),
+          }) {
+            render() {
+              return new Div({
+                dataset: { key: 'box', count: this.count as unknown as string },
+                textContent: \`tick:\${this.tick}\`,
+              });
+            }
+          }
+          DatasetCoerceHost.define('dataset-coerce-host');
+
+          const el = new DatasetCoerceHost();
+          document.body.appendChild(el);
+          (window as any).testElement = el;
+        `,
+      });
+
+      const result = await ctx.page.evaluate(async () => {
+        const el = (window as any).testElement;
+        const box = el.querySelector("[data-key='box']") as HTMLElement;
+
+        const initialCount = box.dataset.count;
+        const obs = new MutationObserver(() => {});
+        obs.observe(box, { attributes: true, attributeFilter: ['data-count'] });
+
+        el.tick = 1;
+        await Promise.resolve();
+        el.tick = 2;
+        await Promise.resolve();
+        const unchangedMutations = obs.takeRecords().length;
+
+        el.count = 99;
+        await Promise.resolve();
+        const updatedMutations = obs.takeRecords().length;
+        obs.disconnect();
+
+        return {
+          initialCount,
+          unchangedMutations,
+          updatedMutations,
+          updatedCount: box.dataset.count,
+        };
+      });
+
+      assertEquals(result, {
+        initialCount: '42',
+        unchangedMutations: 0,
+        updatedMutations: 1,
+        updatedCount: '99',
+      });
+    });
+
+    await t.step('setupProps uses Object.is so repeated NaN writes do not dispatch spurious events', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          class NanEventEl extends HTMLPropsMixin(HTMLElement, {
+            score: prop<number>(0, { event: 'score-change' }),
+          }) {}
+          NanEventEl.define('nan-event-el');
+
+          const events: number[] = [];
+          const el = new NanEventEl();
+          el.addEventListener('score-change', (e: Event) => {
+            events.push((e as CustomEvent<number>).detail);
+          });
+          document.body.appendChild(el);
+
+          el.score = Number.NaN;
+          el.score = Number.NaN;
+          el.score = Number.NaN;
+          el.score = 10;
+          el.score = 10;
+
+          (window as any).result = {
+            count: events.length,
+            firstIsNaN: Number.isNaN(events[0]),
+            second: events[1],
+          };
+        `,
+      });
+
+      const result = await ctx.page.evaluate(() => (window as any).result);
+      assertEquals(result, {
+        count: 2,
+        firstIsNaN: true,
+        second: 10,
+      });
+    });
+
     await teardownBrowser(ctx);
   },
 });

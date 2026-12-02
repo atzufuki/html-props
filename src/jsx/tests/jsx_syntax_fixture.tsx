@@ -51,10 +51,14 @@ class JSXTaskApp extends HTMLPropsMixin(HTMLElement, {
         </>
         <Button
           className='action-btn'
+          style={{ '--btn-accent': 'rebeccapurple' }}
           onclick={() => {
             this.clicks += 1;
           }}
         >
+          <svg className='btn-icon' viewBox='0 0 16 16' width={16} height={16}>
+            <circle cx={8} cy={8} r={6} fill='currentColor' />
+          </svg>
           Click
         </Button>
       </div>

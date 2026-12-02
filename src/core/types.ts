@@ -142,9 +142,22 @@ export interface HTMLPropsInterface {
   render(): Node | Node[] | null;
 }
 
+/**
+ * Inline style object supporting standard CSS properties and CSS custom properties (`--*`).
+ */
+export type CSSStyleObject = Partial<CSSStyleDeclaration> & {
+  [key: `--${string}`]: string | undefined;
+};
+
+/**
+ * Accepted value for the `style` prop: a style object (including CSS custom properties)
+ * or a raw inline CSS string.
+ */
+export type StyleProp = CSSStyleObject | string;
+
 // Helper to get the expected type for a native property
-// We allow Partial<CSSStyleDeclaration> | string for style
-export type NativePropertyType<T, K extends keyof T> = K extends 'style' ? Partial<CSSStyleDeclaration> | string
+// We allow StyleProp (including CSS custom properties) for style
+export type NativePropertyType<T, K extends keyof T> = K extends 'style' ? StyleProp
   : T[K];
 
 // Validator type to enforce:
@@ -156,7 +169,7 @@ export type PropsConfigValidator<T, C> = {
 };
 
 export type HTMLProps<T> = Omit<Partial<T>, 'style'> & {
-  style?: Partial<CSSStyleDeclaration> | string;
+  style?: StyleProp;
 } & {
   [key: string]: any;
 };

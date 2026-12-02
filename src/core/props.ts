@@ -81,7 +81,7 @@ export function setupProps(
         get: () => state.customProps[key](),
         set: (v: unknown) => {
           const oldValue = untracked(state.customProps[key]);
-          if (oldValue !== v) {
+          if (!Object.is(oldValue, v)) {
             state.customProps[key].set(v);
             if (config.event) {
               eventManager.sync(key, config.event, v);
@@ -146,7 +146,7 @@ export function applyDataset(
 
   // Apply present dataset entries
   for (const key of newKeys) {
-    const value = mergedDataset[key]!;
+    const value = String(mergedDataset[key]);
     if (target.dataset[key] !== value) {
       target.dataset[key] = value;
     }
@@ -313,7 +313,7 @@ export function applyAllProps(
   state: PropsState,
 ): void {
   const defaultStyle = state.defaultProps.style as
-    | Record<string, string>
+    | Record<string, string | undefined>
     | string
     | undefined;
   applyStyle(target, props.style, state.styleState, defaultStyle);

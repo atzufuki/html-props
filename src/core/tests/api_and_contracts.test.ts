@@ -48,6 +48,30 @@ Deno.test({
       assertEquals(JSON.stringify(descriptor), JSON.stringify({ default: 'hello', attribute: true }));
     });
 
+    await t.step(
+      'StyleProp accepts CSS custom properties (--*) on mixin defaults, constructor props, and HTMLProps',
+      () => {
+        const customStyle: Core.StyleProp = {
+          color: 'navy',
+          '--accent': 'rebeccapurple',
+          '--optional': undefined,
+        };
+        const divProps: Core.HTMLProps<HTMLDivElement> = {
+          style: { '--surface': 'white', display: 'block' },
+        };
+        // Type-level verification for HTMLPropsMixin default style and constructor style
+        const _verifyMixinTypes = () => {
+          class StyledEl extends Core.HTMLPropsMixin(HTMLElement, {
+            style: { '--accent': 'rebeccapurple', display: 'flex' },
+          }) {}
+          return new StyledEl({ style: { '--accent': 'crimson', color: 'white' } });
+        };
+        assertEquals(typeof customStyle, 'object');
+        assertEquals(typeof divProps, 'object');
+        assertEquals(typeof _verifyMixinTypes, 'function');
+      },
+    );
+
     ctx = await setupBrowser();
 
     // =========================================================================

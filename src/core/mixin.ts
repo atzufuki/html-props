@@ -3,7 +3,14 @@ import { PropsController } from './controller.ts';
 import { HTML_PROPS_MIXIN, PROPS_CONTROLLER } from './internal.ts';
 import { isPropConfig, PROP_BRAND } from './prop.ts';
 import type { RefObject } from './ref.ts';
-import type { Constructor, InferConstructorProps, InferProps, PropsConfig, PropsConfigValidator } from './types.ts';
+import type {
+  Constructor,
+  InferConstructorProps,
+  InferProps,
+  PropsConfig,
+  PropsConfigValidator,
+  StyleProp,
+} from './types.ts';
 
 export interface HTMLPropsElementConstructor<
   T extends Constructor,
@@ -13,7 +20,7 @@ export interface HTMLPropsElementConstructor<
   shadowRootOptions?: ShadowRootInit;
   new (
     props?: Omit<Partial<InstanceType<T>>, 'style' | 'children'> & {
-      style?: Partial<CSSStyleDeclaration> | string;
+      style?: StyleProp;
       ref?: RefObject<any> | ((el: InstanceType<T>) => void);
       children?: any;
       content?: any;
@@ -131,6 +138,23 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
 
       // 2. Apply Light DOM content so slots see it (for Lit/FAST wrappers)
       this[PROPS_CONTROLLER].applyLightDomContent(this);
+
+      // Re-apply deferred <select> value/selectedIndex now that option children are mounted
+      if (this.localName === 'select') {
+        const props = this[PROPS_CONTROLLER].props;
+        if ('value' in props && props.value !== undefined) {
+          const nextValue = String(props.value);
+          if ((this as unknown as HTMLSelectElement).value !== nextValue) {
+            (this as unknown as HTMLSelectElement).value = nextValue;
+          }
+        }
+        if ('selectedIndex' in props && props.selectedIndex !== undefined) {
+          const nextIndex = props.selectedIndex as number;
+          if ((this as unknown as HTMLSelectElement).selectedIndex !== nextIndex) {
+            (this as unknown as HTMLSelectElement).selectedIndex = nextIndex;
+          }
+        }
+      }
 
       // 3. Call super.connectedCallback (Lit/FAST will initialize and render)
       // @ts-ignore

@@ -19,7 +19,7 @@ export function applyStyle(
   target: HTMLElementLike,
   style: Props['style'],
   state: StyleState,
-  defaultStyle: Record<string, string> | string | undefined,
+  defaultStyle: Record<string, string | undefined> | string | undefined,
 ): void {
   if (!target.style) return;
 
@@ -57,25 +57,44 @@ export function applyStyle(
   }
 
   // Merge default styles with incoming styles (incoming styles override defaults)
-  const mergedStyle: Record<string, string> = {
+  const mergedStyle: Record<string, string | undefined> = {
     ...(defaultStyle && typeof defaultStyle === 'object' ? defaultStyle : {}),
-    ...(style && typeof style === 'object' ? (style as Record<string, string>) : {}),
+    ...(style && typeof style === 'object' ? (style as Record<string, string | undefined>) : {}),
   };
 
-  const newKeys = new Set<string>(Object.keys(mergedStyle));
+  const newKeys = new Set<string>();
+  for (const [key, value] of Object.entries(mergedStyle)) {
+    if (value !== undefined && value !== null) {
+      newKeys.add(key);
+    }
+  }
   const styleRecord = target.style as unknown as Record<string, string>;
 
   // Clear style properties that were previously applied but are not in the new merged style
   for (const key of trackedKeys) {
-    if (!newKeys.has(key) && styleRecord[key] !== '') {
-      styleRecord[key] = '';
+    if (!newKeys.has(key)) {
+      if (key.startsWith('--')) {
+        if (target.style.getPropertyValue(key) !== '') {
+          target.style.removeProperty(key);
+        }
+      } else if (styleRecord[key] !== '') {
+        styleRecord[key] = '';
+      }
     }
   }
 
   // Apply merged style properties only when value changed to avoid redundant style mutations
   for (const key of newKeys) {
-    const value = mergedStyle[key]!;
-    if (styleRecord[key] !== value) {
+    const value = String(mergedStyle[key]);
+    if (key.startsWith('--')) {
+      if (value === '') {
+        if (target.style.getPropertyValue(key) !== '') {
+          target.style.removeProperty(key);
+        }
+      } else if (target.style.getPropertyValue(key) !== value) {
+        target.style.setProperty(key, value);
+      }
+    } else if (styleRecord[key] !== value) {
       styleRecord[key] = value;
     }
   }
