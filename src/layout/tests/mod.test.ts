@@ -297,6 +297,141 @@ Deno.test({
       assertEquals(result.hasWidth, true);
     });
 
+    await t.step('MediaQuery coalesces resize signal updates into a single reactive pass', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          import { MediaQuery } from "./src/layout/mod.ts";
+
+          let effectRuns = 0;
+          const effectSnapshots: Array<{ width: number; height: number; dpr: number }> = [];
+
+          effect(() => {
+            effectRuns++;
+            effectSnapshots.push({
+              width: MediaQuery.width(),
+              height: MediaQuery.height(),
+              dpr: MediaQuery.devicePixelRatio(),
+            });
+          });
+
+          let componentRenders = 0;
+          const renderSnapshots: Array<{ width: number; height: number; dpr: number }> = [];
+
+          class ViewportDisplay extends HTMLPropsMixin(HTMLElement) {
+            render() {
+              componentRenders++;
+              const snapshot = {
+                width: MediaQuery.width(),
+                height: MediaQuery.height(),
+                dpr: MediaQuery.devicePixelRatio(),
+              };
+              renderSnapshots.push(snapshot);
+              return document.createTextNode(\`\${snapshot.width}x\${snapshot.height}@\${snapshot.dpr}\`);
+            }
+          }
+          ViewportDisplay.define('viewport-display-batch-test');
+
+          const display = new ViewportDisplay();
+          document.body.appendChild(display);
+
+          (window as any).display = display;
+          (window as any).resetTracking = () => {
+            effectRuns = 0;
+            effectSnapshots.length = 0;
+            componentRenders = 0;
+            renderSnapshots.length = 0;
+          };
+          (window as any).getTracking = () => ({
+            effectRuns,
+            effectSnapshots: [...effectSnapshots],
+            componentRenders,
+            renderSnapshots: [...renderSnapshots],
+            text: display.textContent,
+          });
+        `,
+      });
+
+      const result = await ctx.page.evaluate(async () => {
+        (window as any).resetTracking();
+
+        // Update innerWidth, innerHeight, and devicePixelRatio simultaneously, then dispatch resize
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: 640 });
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: 480 });
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+        window.dispatchEvent(new Event('resize'));
+
+        const syncTracking = (window as any).getTracking();
+        await Promise.resolve();
+        const flushedTracking = (window as any).getTracking();
+
+        return { syncTracking, flushedTracking };
+      });
+
+      assertEquals(result.syncTracking.effectRuns, 1, 'Batched resize should trigger raw effect exactly once');
+      assertEquals(result.syncTracking.effectSnapshots, [{ width: 640, height: 480, dpr: 2 }]);
+      assertEquals(result.flushedTracking.componentRenders, 1, 'Component should render exactly once per resize');
+      assertEquals(result.flushedTracking.renderSnapshots, [{ width: 640, height: 480, dpr: 2 }]);
+      assertEquals(result.flushedTracking.text, '640x480@2');
+    });
+
+    await t.step('LayoutBuilder coalesces ResizeObserver width and height updates into a single render', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          import { LayoutBuilder } from "./src/layout/mod.ts";
+
+          let buildCount = 0;
+          const snapshots: Array<{ width: number; height: number }> = [];
+
+          const wrapper = document.createElement('div');
+          wrapper.style.width = '200px';
+          wrapper.style.height = '100px';
+
+          const builder = new LayoutBuilder({
+            builder: (constraints: { width: number; height: number }) => {
+              buildCount++;
+              snapshots.push({ width: constraints.width, height: constraints.height });
+              const div = document.createElement('div');
+              div.textContent = \`\${constraints.width}x\${constraints.height}\`;
+              return div;
+            },
+          });
+
+          wrapper.appendChild(builder);
+          document.body.appendChild(wrapper);
+
+          (window as any).wrapper = wrapper;
+          (window as any).builder = builder;
+          (window as any).resetBuilderTracking = () => {
+            buildCount = 0;
+            snapshots.length = 0;
+          };
+          (window as any).getBuilderTracking = () => ({
+            buildCount,
+            snapshots: [...snapshots],
+            text: builder.textContent,
+          });
+        `,
+      });
+
+      // Wait for initial ResizeObserver delivery
+      await ctx.page.waitForFunction(() => (window as any).builder.textContent === '200x100');
+
+      // Reset tracking, then resize both width and height together
+      await ctx.page.evaluate(() => {
+        (window as any).resetBuilderTracking();
+        const wrapper = (window as any).wrapper as HTMLElement;
+        wrapper.style.width = '360px';
+        wrapper.style.height = '220px';
+      });
+
+      await ctx.page.waitForFunction(() => (window as any).builder.textContent === '360x220');
+
+      const result = await ctx.page.evaluate(() => (window as any).getBuilderTracking());
+      assertEquals(result.buildCount, 1, 'LayoutBuilder should render once when both width and height change');
+      assertEquals(result.snapshots, [{ width: 360, height: 220 }]);
+      assertEquals(result.text, '360x220');
+    });
+
     // Cleanup
     await teardownBrowser(ctx);
   },

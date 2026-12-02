@@ -21,6 +21,7 @@ import {
   updateContent,
 } from './props.ts';
 import { reconcile } from './reconciler.ts';
+import { cancelControllerFlush, type FlushableController, scheduleControllerFlush } from './scheduler.ts';
 import type { HTMLElementLike, PropsConfig } from './types.ts';
 
 /**
@@ -29,14 +30,16 @@ import type { HTMLElementLike, PropsConfig } from './types.ts';
  *
  * Stored on the host under the `PROPS_CONTROLLER` symbol to avoid property collisions.
  */
-export class PropsController implements ManagedController {
+export class PropsController implements ManagedController, FlushableController {
   private firstRenderDone = false;
   private lightDomApplied = false;
   private cleanup: (() => void) | null = null;
+  private renderDispose: (() => void) | null = null;
   private ref: Props['ref'] | null = null;
   private host: HTMLElementLike;
   private eventManager: PropEventManager;
   private updateScheduled = false;
+  private isRendering = false;
   private connected = false;
   private mountId = 0;
 
@@ -104,32 +107,92 @@ export class PropsController implements ManagedController {
     applyLightDomContentDirect(target, this.props);
   }
 
-  requestUpdate(): void {
-    if (this.updateScheduled) return;
-    this.updateScheduled = true;
+  private applyFullRender(): void {
+    const target = (this.host.shadowRoot ?? this.host) as HTMLElementLike;
+    this.applyContent(target);
+  }
 
-    try {
-      const hostWithMethods = this.host as HTMLElementLike & {
-        update?(): void;
-        render?(): Node | Node[] | null;
-      };
+  private performUpdate(): void {
+    const hostWithMethods = this.host as HTMLElementLike & {
+      update?(): void;
+      render?(): Node | Node[] | null;
+    };
 
-      if (this.firstRenderDone) {
-        if (hostWithMethods.update) {
-          hostWithMethods.update();
-        } else {
-          this.defaultUpdate();
-        }
+    if (this.firstRenderDone) {
+      if (hostWithMethods.update) {
+        hostWithMethods.update();
       } else {
-        this.forceUpdate();
-        this.firstRenderDone = true;
+        this.reconcileRender();
       }
-    } finally {
-      this.updateScheduled = false;
+    } else {
+      this.applyFullRender();
+      this.firstRenderDone = true;
     }
   }
 
+  private runTracked(fn: () => void): void {
+    this.renderDispose?.();
+    this.renderDispose = null;
+
+    let isInitialRun = true;
+    const dispose = effect(() => {
+      if (isInitialRun) {
+        isInitialRun = false;
+        this.isRendering = true;
+        try {
+          fn();
+        } finally {
+          this.isRendering = false;
+        }
+      } else {
+        this.scheduleUpdate();
+      }
+    });
+
+    if (!this.connected) {
+      dispose();
+    } else {
+      this.renderDispose = dispose;
+    }
+  }
+
+  private scheduleUpdate(): void {
+    if (!this.connected || this.updateScheduled) return;
+    this.updateScheduled = true;
+    scheduleControllerFlush(this);
+  }
+
+  private cancelScheduledUpdate(): void {
+    if (!this.updateScheduled) return;
+    this.updateScheduled = false;
+    cancelControllerFlush(this);
+  }
+
+  clearScheduledFlag(): void {
+    this.updateScheduled = false;
+  }
+
+  flushScheduledUpdate(): void {
+    if (!this.updateScheduled) return;
+    this.updateScheduled = false;
+    if (!this.connected) return;
+    this.runTracked(() => this.performUpdate());
+  }
+
+  requestUpdate(): void {
+    this.scheduleUpdate();
+  }
+
   defaultUpdate(): void {
+    if (!this.isRendering && this.connected) {
+      this.cancelScheduledUpdate();
+      this.runTracked(() => this.reconcileRender());
+      return;
+    }
+    this.reconcileRender();
+  }
+
+  private reconcileRender(): void {
     const hostWithRender = this.host as HTMLElementLike & {
       render?(): Node | Node[] | null | undefined;
     };
@@ -165,8 +228,15 @@ export class PropsController implements ManagedController {
   }
 
   forceUpdate(): void {
-    const target = (this.host.shadowRoot ?? this.host) as HTMLElementLike;
-    this.applyContent(target);
+    if (!this.isRendering && this.connected) {
+      this.cancelScheduledUpdate();
+      this.runTracked(() => {
+        this.applyFullRender();
+        this.firstRenderDone = true;
+      });
+      return;
+    }
+    this.applyFullRender();
   }
 
   nextMountId(): number {
@@ -193,7 +263,6 @@ export class PropsController implements ManagedController {
       },
     );
 
-    const renderDispose = effect(() => this.requestUpdate());
     const reflectDispose = effect(() =>
       reflectAttributes(
         this.host,
@@ -203,12 +272,16 @@ export class PropsController implements ManagedController {
     );
 
     this.cleanup = () => {
+      this.cancelScheduledUpdate();
       clearRef(this.ref, this.host);
       this.ref = null;
-      renderDispose();
+      this.renderDispose?.();
+      this.renderDispose = null;
       reflectDispose();
       this.eventManager.disconnect();
     };
+
+    this.runTracked(() => this.performUpdate());
   }
 
   /**

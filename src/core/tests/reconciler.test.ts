@@ -66,7 +66,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const ul = el.querySelector('ul') as HTMLUListElement;
 
@@ -91,6 +91,7 @@ Deno.test({
           { id: 'd', label: 'D' },
           { id: 'end', label: 'End' },
         ];
+        await Promise.resolve();
         const afterInsert = snapshot();
         const insertIdentityPreserved = ['a', 'b', 'c', 'd'].every(
           (k) => ul.querySelector(`[data-key='${k}']`) === initialRefs[k],
@@ -107,6 +108,7 @@ Deno.test({
           { id: 'b', label: 'B' },
           { id: 'd', label: 'D' },
         ];
+        await Promise.resolve();
         const afterRemove = snapshot();
         const removeIdentityPreserved = ['a', 'b', 'd'].every(
           (k) => ul.querySelector(`[data-key='${k}']`) === initialRefs[k],
@@ -120,6 +122,7 @@ Deno.test({
           { id: 'b', label: 'B2' },
           { id: 'a', label: 'A2' },
         ];
+        await Promise.resolve();
         const afterReorder = snapshot();
         const reorderIdentityPreserved = ['a', 'b', 'd'].every(
           (k) => ul.querySelector(`[data-key='${k}']`) === initialRefs[k],
@@ -140,6 +143,7 @@ Deno.test({
           { id: 'a', label: 'A2' },
           { id: 'd', label: 'D2' },
         ];
+        await Promise.resolve();
         const afterRotate = snapshot();
 
         return {
@@ -253,21 +257,28 @@ Deno.test({
           trackReads = true;
           el.reversed = true;
 
-          const afterNodes = Array.from(el.children) as HTMLLIElement[];
-          const allIdentityPreserved = afterNodes.every((node, i) => node === initialNodes[N - 1 - i]);
-
-          (window as any).result = {
+          (window as any).testData = {
             n: N,
-            count: afterNodes.length,
-            allIdentityPreserved,
-            firstText: afterNodes[0]?.textContent,
-            lastText: afterNodes[N - 1]?.textContent,
-            idReads,
+            el,
+            initialNodes,
+            getIdReads: () => idReads,
           };
         `,
       });
 
-      const result = await ctx.page.evaluate(() => (window as any).result);
+      const result = await ctx.page.evaluate(() => {
+        const { n, el, initialNodes, getIdReads } = (window as any).testData;
+        const afterNodes = Array.from(el.children) as HTMLLIElement[];
+        const allIdentityPreserved = afterNodes.every((node, i) => node === initialNodes[n - 1 - i]);
+        return {
+          n,
+          count: afterNodes.length,
+          allIdentityPreserved,
+          firstText: afterNodes[0]?.textContent,
+          lastText: afterNodes[n - 1]?.textContent,
+          idReads: getIdReads(),
+        };
+      });
       assertEquals(result.count, 400);
       assertEquals(result.allIdentityPreserved, true);
       assertEquals(result.firstText, 'Row 399');
@@ -322,7 +333,7 @@ Deno.test({
         `,
         });
 
-        const result = await ctx.page.evaluate(() => {
+        const result = await ctx.page.evaluate(async () => {
           const el = (window as any).testElement;
           const [d0, u0, d1, d2] = Array.from(el.children) as HTMLElement[];
 
@@ -333,6 +344,7 @@ Deno.test({
             { key: 'uniq', text: 'unique-v2' },
             { key: 'dup', text: 'third-v2' },
           ];
+          await Promise.resolve();
           const afterReorder = Array.from(el.children) as HTMLElement[];
           const reorderMatch = {
             same0: afterReorder[0] === d0,
@@ -349,6 +361,7 @@ Deno.test({
             { key: 'dup', text: 'third-v3' },
             { key: 'dup', text: 'fourth-new' },
           ];
+          await Promise.resolve();
           const afterAdd = Array.from(el.children) as HTMLElement[];
           const addMatch = {
             len: afterAdd.length,
@@ -363,6 +376,7 @@ Deno.test({
           // Shrink back to 1 duplicate key -> retains d0, removes trailing duplicates
           const d3 = afterAdd[3];
           el.entries = [{ key: 'dup', text: 'only-first' }];
+          await Promise.resolve();
           const afterShrink = Array.from(el.children) as HTMLElement[];
           const shrinkMatch = {
             len: afterShrink.length,
@@ -421,12 +435,13 @@ Deno.test({
         `,
         });
 
-        const result = await ctx.page.evaluate(() => {
+        const result = await ctx.page.evaluate(async () => {
           const el = (window as any).testElement;
           const origDiv = el.children[0];
           const origSpan = el.children[1];
 
           el.swapped = true;
+          await Promise.resolve();
 
           return {
             firstIsOrigSpan: el.children[0] === origSpan,
@@ -487,7 +502,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         let qsaIdCalls = 0;
         const origQSA = Element.prototype.querySelectorAll;
@@ -505,6 +520,7 @@ Deno.test({
             { key: 'k1', label: 'One-updated' },
             { key: 'k2', label: 'Two' },
           ];
+          await Promise.resolve();
           const afterReorder = qsaIdCalls;
 
           // Pure keyed insert
@@ -514,6 +530,7 @@ Deno.test({
             { key: 'k2', label: 'Two' },
             { key: 'k4', label: 'Four' },
           ];
+          await Promise.resolve();
           const afterInsert = qsaIdCalls;
 
           // Pure keyed remove
@@ -521,6 +538,7 @@ Deno.test({
             { key: 'k3', label: 'Three' },
             { key: 'k2', label: 'Two' },
           ];
+          await Promise.resolve();
           const afterRemove = qsaIdCalls;
 
           // Simultaneous keyed remove (k3) + keyed insert (k5)
@@ -528,6 +546,7 @@ Deno.test({
             { key: 'k2', label: 'Two' },
             { key: 'k5', label: 'Five' },
           ];
+          await Promise.resolve();
           const afterReplaceKeyed = qsaIdCalls;
 
           return {
@@ -587,7 +606,7 @@ Deno.test({
         `,
         });
 
-        const result = await ctx.page.evaluate(() => {
+        const result = await ctx.page.evaluate(async () => {
           const el = (window as any).testElement;
           const [origK1, origSecA, origK2, origSecB] = Array.from(el.children) as HTMLElement[];
 
@@ -602,6 +621,7 @@ Deno.test({
 
           try {
             el.flipped = true;
+            await Promise.resolve();
             const after = Array.from(el.children);
             return {
               keyedScanned: scannedElements.includes(origK1) || scannedElements.includes(origK2),
@@ -651,7 +671,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const [wrapA, wrapB, wrapC] = Array.from(el.children) as HTMLElement[];
         const inputA = wrapA.querySelector('#field-a') as HTMLInputElement;
@@ -666,6 +686,7 @@ Deno.test({
 
         // Reorder: [a, b, c] -> [c, a, b]
         el.order = ['c', 'a', 'b'];
+        await Promise.resolve();
 
         const afterWrappers = Array.from(el.children) as HTMLElement[];
         return {
@@ -734,7 +755,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const ul = el.querySelector('ul') as HTMLUListElement;
         const c1 = ul.querySelector("[data-key='c1']") as HTMLLIElement;
@@ -756,7 +777,9 @@ Deno.test({
 
         // Update unrelated header state -> zero mutations anywhere in <ul>
         el.headerTick = 1;
+        await Promise.resolve();
         el.headerTick = 2;
+        await Promise.resolve();
         const recordsAfterUnrelated = observer.takeRecords();
 
         // Update ONLY c2 -> c1 and c3 must have zero mutations, c2 updates cleanly
@@ -765,6 +788,7 @@ Deno.test({
           { id: 'c2', title: 'Beta Updated', color: 'purple' },
           { id: 'c3', title: 'Gamma', color: 'blue' },
         ];
+        await Promise.resolve();
         const recordsAfterSingleCard = observer.takeRecords();
         observer.disconnect();
 
@@ -829,7 +853,7 @@ Deno.test({
         `,
         });
 
-        const result = await ctx.page.evaluate(() => {
+        const result = await ctx.page.evaluate(async () => {
           const el = (window as any).testElement;
           const root = el.shadowRoot as ShadowRoot;
           const link = root.querySelector('link') as HTMLLinkElement;
@@ -843,8 +867,11 @@ Deno.test({
 
           // Toggle unrelated dropdown open state multiple times
           el.open = true;
+          await Promise.resolve();
           el.open = false;
+          await Promise.resolve();
           el.open = true;
+          await Promise.resolve();
 
           const linkMutationsWhileUnchanged = linkObs.takeRecords().length;
           const styleMutationsWhileUnchanged = styleObs.takeRecords().length;
@@ -854,6 +881,7 @@ Deno.test({
           // Now change <link> href and <style> textContent -> both MUST update in place
           el.stylesheetHref = '/dark-theme.css';
           el.cssText = '.menu { display: block; }';
+          await Promise.resolve();
 
           const linkMutationsAfterChange = linkObs.takeRecords().length;
           const styleMutationsAfterChange = styleObs.takeRecords().length;
@@ -914,7 +942,7 @@ Deno.test({
         `,
         });
 
-        const result = await ctx.page.evaluate(() => {
+        const result = await ctx.page.evaluate(async () => {
           const el = (window as any).testElement;
           const [firstLink, secondLink] = Array.from(el.querySelectorAll('link')) as HTMLLinkElement[];
 
@@ -922,6 +950,7 @@ Deno.test({
           obs.observe(secondLink, { attributes: true });
 
           el.includeFirst = false;
+          await Promise.resolve();
 
           const secondMutations = obs.takeRecords().length;
           obs.disconnect();

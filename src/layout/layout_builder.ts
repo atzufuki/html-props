@@ -4,7 +4,7 @@ import {
   type InferConstructorProps,
   type InferProps,
 } from '@html-props/core';
-import { signal } from '@html-props/signals';
+import { batch, signal } from '@html-props/signals';
 
 const config: {
   builder: { type: FunctionConstructor };
@@ -33,10 +33,12 @@ export class LayoutBuilder extends LayoutBuilderBase {
 
     if (typeof ResizeObserver !== 'undefined') {
       this._observer = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          this._width.set(entry.contentRect.width);
-          this._height.set(entry.contentRect.height);
-        }
+        batch(() => {
+          for (const entry of entries) {
+            this._width.set(entry.contentRect.width);
+            this._height.set(entry.contentRect.height);
+          }
+        });
       });
       this._observer.observe(this);
     }

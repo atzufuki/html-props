@@ -56,9 +56,14 @@ class MyElement extends HTMLPropsMixin(HTMLElement, {
 
 ### Manual Updates
 
-If you need to trigger a re-render manually (e.g., when external state changes), you can call `requestUpdate()`.
+Multiple prop/signal writes or `requestUpdate()` calls in the same tick are automatically coalesced into a single
+microtask render pass. If you need to trigger a re-render manually (e.g., when external state changes), call
+`requestUpdate()`. Use `forceUpdate()` when you need an immediate synchronous re-render.
 
 ```typescript
-// Trigger a re-render
+// Schedule a coalesced microtask re-render
 this.requestUpdate();
+
+// Flush synchronously (bypasses reconciliation)
+this.forceUpdate();
 ```
