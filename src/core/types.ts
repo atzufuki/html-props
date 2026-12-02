@@ -17,6 +17,11 @@ export interface HTMLElementLike {
     listener: EventListener,
     options?: boolean | AddEventListenerOptions,
   ): void;
+  removeEventListener(
+    type: string,
+    listener: EventListener,
+    options?: boolean | EventListenerOptions,
+  ): void;
   replaceChildren(...nodes: (Node | string)[]): void;
   style: CSSStyleDeclaration;
   dataset: DOMStringMap;
@@ -84,10 +89,11 @@ export type ConstructorType<T> = T extends StringConstructor ? string
   : T extends FunctionConstructor ? Function
   : any;
 
-// It is a config if it has 'type' OR 'default' OR 'attribute'
-type IsPropConfig<T> = T extends { type: any } ? true
-  : T extends { default: any } ? true
-  : T extends { attribute: any } ? true
+// It is a config if it has a PropType constructor, or is a PropConfig-shaped object with default/attribute
+type IsPropConfig<T> = T extends { type: PropType } ? true
+  : T extends { default: any; attribute?: boolean | string; event?: string; type?: PropType }
+    ? (keyof T extends keyof PropConfig ? true : false)
+  : T extends { attribute: boolean | string } ? (keyof T extends keyof PropConfig ? true : false)
   : false;
 
 type HasDefault<T> = T extends { default: any } ? true : false;

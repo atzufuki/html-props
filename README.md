@@ -108,8 +108,8 @@ class MyElement extends HTMLPropsMixin(HTMLElement, {
 
   // 3. Full Configuration
   myProp: prop('val', {
-    attribute: true, // Reflect to attribute (kebab-case)
-    // or attribute: 'my-attr' for custom name
+    attribute: true, // Reflect to lowercase attribute name ('myprop')
+    // or attribute: 'my-attr' for a custom attribute name
     event: 'my-prop-change', // Dispatch event on change
   }),
 }) {}
