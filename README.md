@@ -176,6 +176,16 @@ For full documentation, visit [html-props.dev](https://html-props.dev) or check 
 - [**JSX Support**](docs/jsx.md): Using JSX with html-props.
 - [**Create App**](docs/create.md): CLI tool documentation.
 
+## Browser Support (v1 Support Contract)
+
+- **All evergreen browsers (Chromium, Firefox, Safari/WebKit):** `@html-props/core` (autonomous custom elements
+  extending `HTMLElement`), `@html-props/signals`, `@html-props/layout`, and `@html-props/jsx` (with autonomous custom
+  elements or native intrinsic HTML elements) work natively with no polyfills.
+- **Customized Built-in Elements (`@html-props/built-ins` and `{ extends: '...' }`):** Supported natively in Chromium
+  and Firefox. Safari/WebKit requires a Customized Built-in Elements polyfill such as
+  [`@ungap/custom-elements`](https://github.com/ungap/custom-elements) loaded before importing `@html-props/built-ins`.
+  See [Built-in Elements](docs/built-ins.md#browser-support--safari-compatibility) for setup instructions.
+
 ## License
 
 This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.

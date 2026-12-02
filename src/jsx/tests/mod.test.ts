@@ -68,16 +68,129 @@ Deno.test({
 
     // --- JSX Element Creation Tests ---
 
-    await t.step('jsx: returns empty string for string type (native elements not supported)', async () => {
+    await t.step('jsx: creates native HTML element for string intrinsic type', async () => {
       await loadTestPage(ctx.page, {
         code: `
           import { jsx } from "./src/jsx/jsx-runtime.ts";
-          (window as any).result = jsx('div', { className: 'test' });
+          const div = jsx('div', { className: 'test', id: 'main', children: 'Hello' });
+          document.body.appendChild(div as HTMLElement);
+          (window as any).result = {
+            isDiv: div instanceof HTMLDivElement,
+            tagName: (div as HTMLElement).tagName,
+            className: (div as HTMLElement).className,
+            id: (div as HTMLElement).id,
+            textContent: (div as HTMLElement).textContent,
+          };
         `,
       });
 
       const result = await ctx.page.evaluate(() => (window as any).result);
-      assertEquals(result, '');
+      assertEquals(result, {
+        isDiv: true,
+        tagName: 'DIV',
+        className: 'test',
+        id: 'main',
+        textContent: 'Hello',
+      });
+    });
+
+    await t.step('jsx: intrinsic element handles class, style, ref, events, attributes, and children', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          import { jsx, Fragment } from "./src/jsx/jsx-runtime.ts";
+
+          const btnRef = ref<HTMLButtonElement>();
+          let cbEl: HTMLElement | null = null;
+          let clicks = 0;
+          let camelClicks = 0;
+
+          const container = jsx('div', {
+            class: 'wrapper',
+            style: { color: 'red', '--custom-gap': '12px' },
+            'data-testid': 'box',
+            'aria-label': 'Container',
+            role: 'region',
+            ref: (el: HTMLElement) => { cbEl = el; },
+            children: [
+              false,
+              null,
+              undefined,
+              true,
+              0,
+              jsx(Fragment, {
+                children: [
+                  jsx('label', { for: 'email-input', children: 'Email' }),
+                  jsx('input', {
+                    id: 'email-input',
+                    type: 'checkbox',
+                    checked: true,
+                    disabled: false,
+                    list: 'suggestions',
+                  }),
+                ],
+              }),
+              jsx('button', {
+                ref: btnRef,
+                onclick: () => { clicks++; },
+                children: 'Save',
+              }),
+              jsx('button', {
+                id: 'camel-btn',
+                onClick: () => { camelClicks++; },
+                style: 'font-weight: bold;',
+                children: 'Camel',
+              }),
+            ],
+          }) as HTMLElement;
+
+          document.body.appendChild(container);
+          btnRef.current?.click();
+          (container.querySelector('#camel-btn') as HTMLButtonElement).click();
+
+          const input = container.querySelector('#email-input') as HTMLInputElement;
+          const label = container.querySelector('label') as HTMLLabelElement;
+          const camelBtn = container.querySelector('#camel-btn') as HTMLButtonElement;
+
+          (window as any).result = {
+            classAttr: container.getAttribute('class'),
+            color: container.style.color,
+            customVar: container.style.getPropertyValue('--custom-gap'),
+            testId: container.getAttribute('data-testid'),
+            ariaLabel: container.getAttribute('aria-label'),
+            role: container.getAttribute('role'),
+            cbRefMatched: cbEl === container,
+            btnRefMatched: btnRef.current === container.querySelector('button'),
+            firstText: container.childNodes[0]?.textContent,
+            labelFor: label.htmlFor,
+            inputChecked: input.checked,
+            inputDisabled: input.disabled,
+            inputList: input.getAttribute('list'),
+            clicks,
+            camelClicks,
+            camelWeight: camelBtn.style.fontWeight,
+          };
+        `,
+      });
+
+      const result = await ctx.page.evaluate(() => (window as any).result);
+      assertEquals(result, {
+        classAttr: 'wrapper',
+        color: 'red',
+        customVar: '12px',
+        testId: 'box',
+        ariaLabel: 'Container',
+        role: 'region',
+        cbRefMatched: true,
+        btnRefMatched: true,
+        firstText: '0',
+        labelFor: 'email-input',
+        inputChecked: true,
+        inputDisabled: false,
+        inputList: 'suggestions',
+        clicks: 1,
+        camelClicks: 1,
+        camelWeight: 'bold',
+      });
     });
 
     await t.step('jsx: creates instance from constructor with empty props', async () => {
@@ -557,6 +670,179 @@ Deno.test({
       assert(data.isInstance);
       assertEquals(data.textContent, 'Hello World');
     });
+
+    // --- Key Forwarding Tests ---
+
+    await t.step('jsx: forwards key to dataset.key without clobbering explicit dataset fields', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          import { jsx, jsxDEV } from "./src/jsx/jsx-runtime.ts";
+
+          class KeyedEl extends HTMLPropsMixin(HTMLElement, {}) {}
+          KeyedEl.define('jsx-keyed-el');
+
+          const originalDataset = { role: 'todo', priority: 'high' };
+          const customWithDataset = jsx(KeyedEl, { dataset: originalDataset }, 'item-1') as HTMLElement;
+          const customNumericZero = jsx(KeyedEl, {}, 0) as HTMLElement;
+          const customExplicitKey = jsx(
+            KeyedEl,
+            { dataset: { key: 'explicit-key', role: 'pinned' } },
+            'jsx-key',
+          ) as HTMLElement;
+          const customPropKey = jsx(KeyedEl, { key: 'prop-key', dataset: { role: 'spread' } }) as HTMLElement;
+
+          const intrinsicDataset = { role: 'row', status: 'open' };
+          const intrinsicWithDataset = jsx('li', { dataset: intrinsicDataset, children: 'Row 1' }, 'row-1') as HTMLElement;
+          const intrinsicNumericZero = jsx('li', { children: 'Zero' }, 0) as HTMLElement;
+          const intrinsicExplicitKey = jsx(
+            'li',
+            { dataset: { key: 'keep-me', role: 'row' } },
+            'ignored-key',
+          ) as HTMLElement;
+          const devKeyed = jsxDEV('span', { dataset: { tag: 'dev' }, children: 'Dev' }, 'dev-1') as HTMLElement;
+
+          (window as any).result = {
+            originalMutated: 'key' in originalDataset,
+            intrinsicOriginalMutated: 'key' in intrinsicDataset,
+            customKey: customWithDataset.dataset.key,
+            customRole: customWithDataset.dataset.role,
+            customPriority: customWithDataset.dataset.priority,
+            customZeroKey: customNumericZero.dataset.key,
+            customExplicitKey: customExplicitKey.dataset.key,
+            customExplicitRole: customExplicitKey.dataset.role,
+            customPropKey: customPropKey.dataset.key,
+            customPropRole: customPropKey.dataset.role,
+            customPropLeaked: 'key' in customPropKey,
+            intrinsicKey: intrinsicWithDataset.dataset.key,
+            intrinsicRole: intrinsicWithDataset.dataset.role,
+            intrinsicStatus: intrinsicWithDataset.dataset.status,
+            intrinsicDataKeyAttr: intrinsicWithDataset.getAttribute('data-key'),
+            intrinsicZeroKey: intrinsicNumericZero.dataset.key,
+            intrinsicExplicitKey: intrinsicExplicitKey.dataset.key,
+            intrinsicExplicitRole: intrinsicExplicitKey.dataset.role,
+            devKey: devKeyed.dataset.key,
+            devTag: devKeyed.dataset.tag,
+          };
+        `,
+      });
+
+      const result = await ctx.page.evaluate(() => (window as any).result);
+      assertEquals(result, {
+        originalMutated: false,
+        intrinsicOriginalMutated: false,
+        customKey: 'item-1',
+        customRole: 'todo',
+        customPriority: 'high',
+        customZeroKey: '0',
+        customExplicitKey: 'explicit-key',
+        customExplicitRole: 'pinned',
+        customPropKey: 'prop-key',
+        customPropRole: 'spread',
+        customPropLeaked: false,
+        intrinsicKey: 'row-1',
+        intrinsicRole: 'row',
+        intrinsicStatus: 'open',
+        intrinsicDataKeyAttr: 'row-1',
+        intrinsicZeroKey: '0',
+        intrinsicExplicitKey: 'keep-me',
+        intrinsicExplicitRole: 'row',
+        devKey: 'dev-1',
+        devTag: 'dev',
+      });
+    });
+
+    await t.step(
+      'jsx: reconciles keyed lists with built-in and intrinsic elements preserving DOM identity and focus',
+      async () => {
+        await loadTestPage(ctx.page, {
+          entryPoint: 'src/jsx/tests/jsx_syntax_fixture.tsx',
+        });
+
+        const initial = await ctx.page.evaluate(() => {
+          const app = (window as any).jsxTaskApp;
+          const intrinsicItems = Array.from(app.querySelectorAll('.intrinsic-list li')) as HTMLLIElement[];
+          const builtinItems = Array.from(app.querySelectorAll('.builtin-list li')) as HTMLLIElement[];
+
+          // Tag original DOM nodes with identity markers
+          (intrinsicItems[0] as any).__id = 'intrinsic-1';
+          (intrinsicItems[1] as any).__id = 'intrinsic-2';
+          (intrinsicItems[2] as any).__id = 'intrinsic-3';
+
+          (builtinItems[0] as any).__id = 'builtin-1';
+          (builtinItems[1] as any).__id = 'builtin-2';
+          (builtinItems[2] as any).__id = 'builtin-3';
+
+          // Focus the input inside the second intrinsic item
+          const input2 = intrinsicItems[1].querySelector('input') as HTMLInputElement;
+          input2.focus();
+          (window as any).originalInput2 = input2;
+
+          // Click the built-in button
+          (app.querySelector('.action-btn') as HTMLButtonElement).click();
+
+          return {
+            headingText: app.headingRef.current?.textContent,
+            accentVar: (app.querySelector('.task-app') as HTMLElement).style.getPropertyValue('--accent'),
+            testId: app.querySelector('.task-app')?.getAttribute('data-testid'),
+            intrinsicKeys: intrinsicItems.map((el) => el.dataset.key),
+            intrinsicRoles: intrinsicItems.map((el) => el.dataset.role),
+            builtinKeys: builtinItems.map((el) => el.dataset.key),
+            builtinRoles: builtinItems.map((el) => el.dataset.role),
+            clicks: app.clicks,
+          };
+        });
+
+        assertEquals(initial, {
+          headingText: 'Tasks (3)',
+          accentVar: 'rebeccapurple',
+          testId: 'task-app',
+          intrinsicKeys: ['intrinsic-1', 'intrinsic-2', 'intrinsic-3'],
+          intrinsicRoles: ['first', 'second', 'third'],
+          builtinKeys: ['builtin-1', 'builtin-2', 'builtin-3'],
+          builtinRoles: ['first', 'second', 'third'],
+          clicks: 1,
+        });
+
+        // Reorder, update, remove id=1, and insert id=4
+        const afterUpdate = await ctx.page.evaluate(() => {
+          const app = (window as any).jsxTaskApp;
+          app.tasks = [
+            { id: 4, title: 'Delta', role: 'fourth' },
+            { id: 3, title: 'Gamma Updated', role: 'third-updated' },
+            { id: 2, title: 'Beta', role: 'second' },
+          ];
+
+          const intrinsicItems = Array.from(app.querySelectorAll('.intrinsic-list li')) as HTMLLIElement[];
+          const builtinItems = Array.from(app.querySelectorAll('.builtin-list li')) as HTMLLIElement[];
+
+          return {
+            headingText: app.querySelector('h1')?.textContent,
+            intrinsicKeys: intrinsicItems.map((el) => el.dataset.key),
+            intrinsicRoles: intrinsicItems.map((el) => el.dataset.role),
+            intrinsicIds: intrinsicItems.map((el) => (el as any).__id ?? 'new'),
+            intrinsicTexts: intrinsicItems.map((el) => el.querySelector('span')?.textContent),
+            focusPreserved: document.activeElement === (window as any).originalInput2,
+            builtinKeys: builtinItems.map((el) => el.dataset.key),
+            builtinRoles: builtinItems.map((el) => el.dataset.role),
+            builtinIds: builtinItems.map((el) => (el as any).__id ?? 'new'),
+            builtinTexts: builtinItems.map((el) => el.textContent),
+          };
+        });
+
+        assertEquals(afterUpdate, {
+          headingText: 'Tasks (3)',
+          intrinsicKeys: ['intrinsic-4', 'intrinsic-3', 'intrinsic-2'],
+          intrinsicRoles: ['fourth', 'third-updated', 'second'],
+          intrinsicIds: ['new', 'intrinsic-3', 'intrinsic-2'],
+          intrinsicTexts: ['Delta', 'Gamma Updated', 'Beta'],
+          focusPreserved: true,
+          builtinKeys: ['builtin-4', 'builtin-3', 'builtin-2'],
+          builtinRoles: ['fourth', 'third-updated', 'second'],
+          builtinIds: ['new', 'builtin-3', 'builtin-2'],
+          builtinTexts: ['Delta', 'Gamma Updated', 'Beta'],
+        });
+      },
+    );
 
     // Cleanup
     await teardownBrowser(ctx);
