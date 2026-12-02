@@ -5,6 +5,11 @@
   "exports": {
     ".": "./mod.ts"
   },
+  "publish": {
+    "exclude": [
+      "tests"
+    ]
+  },
   "compilerOptions": {
     "lib": [
       "deno.ns",

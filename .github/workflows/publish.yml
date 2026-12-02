@@ -180,13 +180,10 @@ jobs:
           publish_package src/core @html-props/core
           echo "::endgroup::"
 
-          echo "::group::Layer 2: @html-props/built-ins, @html-props/create"
+          echo "::group::Layer 2: @html-props/built-ins, @html-props/layout, @html-props/create"
           publish_package src/built-ins @html-props/built-ins
-          publish_package src/create @html-props/create
-          echo "::endgroup::"
-
-          echo "::group::Layer 3: @html-props/layout"
           publish_package src/layout @html-props/layout
+          publish_package src/create @html-props/create
           echo "::endgroup::"
 
   sync-develop:

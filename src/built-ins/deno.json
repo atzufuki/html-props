@@ -3,6 +3,11 @@
   "version": "1.0.0-beta.12",
   "license": "MIT",
   "exports": "./mod.ts",
+  "publish": {
+    "exclude": [
+      "tests"
+    ]
+  },
   "imports": {
     "@html-props/core": "jsr:@html-props/core@^1.0.0-beta.12"
   },

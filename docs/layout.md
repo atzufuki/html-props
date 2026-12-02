@@ -17,12 +17,13 @@ Flexbox containers for arranging children horizontally (`Row`) or vertically (`C
 
 ```typescript
 import { Column, Row } from '@html-props/layout';
+import { Div } from '@html-props/built-ins';
 
 new Column({
   gap: '1rem',
   content: [
     new Row({
-      mainAxisAlignment: 'space-between',
+      mainAxisAlignment: 'spaceBetween',
       content: [
         new Div({ textContent: 'Left' }),
         new Div({ textContent: 'Right' }),
@@ -44,10 +45,12 @@ new Column({
 
 ### Container
 
-A convenience widget that combines common painting, positioning, and sizing widgets.
+A convenience widget that combines common painting, positioning, and sizing properties. Clearing any style prop back to
+`''` cleanly resets that inline style without clobbering unrelated user-supplied styles.
 
 ```typescript
 import { Container } from '@html-props/layout';
+import { Span } from '@html-props/built-ins';
 
 new Container({
   width: '200px',
@@ -56,28 +59,28 @@ new Container({
   padding: '20px',
   radius: '8px',
   shadow: '0 2px 4px rgba(0,0,0,0.1)',
-  content: new Text({ text: 'Hello' }),
+  content: new Span({ textContent: 'Hello' }),
 });
 ```
 
 #### Properties
 
-| Property            | Type     | Description                               |
-| ------------------- | -------- | ----------------------------------------- |
-| `width`, `height`   | `string` | Dimensions (e.g. '100px', '100%')         |
-| `padding`, `margin` | `string` | Spacing (e.g. '1rem', '10px 20px')        |
-| `color`             | `string` | Background color                          |
-| `border`            | `string` | Border shorthand (e.g. '1px solid black') |
-| `radius`            | `string` | Border radius                             |
-| `shadow`            | `string` | Box shadow                                |
-| `alignment`         | `string` | Align child within container              |
+| Property            | Type     | Description                                                         |
+| ------------------- | -------- | ------------------------------------------------------------------- |
+| `width`, `height`   | `string` | Dimensions (e.g. `'100px'`, `'100%'`)                               |
+| `padding`, `margin` | `string` | Spacing (e.g. `'1rem'`, `'10px 20px'`)                              |
+| `color`             | `string` | Background color (`background-color`)                               |
+| `border`            | `string` | Border shorthand (e.g. `'1px solid black'`)                         |
+| `radius`            | `string` | Border radius (`border-radius`)                                     |
+| `shadow`            | `string` | Box shadow (`box-shadow`, e.g. `'0 2px 4px rgba(0,0,0,0.1)'`)       |
+| `alignment`         | `string` | Align child within container (`Alignment` key or CSS `place-items`) |
 
 ### Stack
 
 Overlaps its children. Useful for positioning elements on top of each other.
 
 ```typescript
-import { Stack } from '@html-props/layout';
+import { Container, Stack } from '@html-props/layout';
 
 new Stack({
   content: [
@@ -93,9 +96,10 @@ Centers its child within itself.
 
 ```typescript
 import { Center } from '@html-props/layout';
+import { Span } from '@html-props/built-ins';
 
 new Center({
-  content: new Text({ text: 'Centered!' }),
+  content: new Span({ textContent: 'Centered!' }),
 });
 ```
 
@@ -105,6 +109,7 @@ Adds padding around its child.
 
 ```typescript
 import { Padding } from '@html-props/layout';
+import { Div } from '@html-props/built-ins';
 
 new Padding({
   padding: '2rem',

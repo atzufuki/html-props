@@ -15,18 +15,18 @@ Layout components for HTML Props, inspired by Flutter's layout widgets.
 ## Usage
 
 ```typescript
-import { Row, Column, Center } from '@html-props/layout';
+import { Center, Column, Row } from '@html-props/layout';
 
 new Column({
   gap: '1rem',
-  children: [
+  content: [
     new Row({
-      mainAxisAlignment: 'space-between',
-      children: [/* ... */]
+      mainAxisAlignment: 'spaceBetween',
+      content: [/* ... */],
     }),
     new Center({
-      child: /* ... */
-    })
-  ]
-})
+      content: /* ... */,
+    }),
+  ],
+});
 ```
