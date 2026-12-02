@@ -1,12 +1,15 @@
 {
   "name": "@html-props/signals",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.12",
   "license": "MIT",
   "exports": {
     ".": "./mod.ts"
   },
   "compilerOptions": {
-    "lib": ["deno.ns", "dom"],
+    "lib": [
+      "deno.ns",
+      "dom"
+    ],
     "strict": true,
     "strictFunctionTypes": false,
     "noUnusedLocals": true,

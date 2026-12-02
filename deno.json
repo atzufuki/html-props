@@ -1,9 +1,9 @@
 {
+  "version": "1.0.0-beta.12",
   "workspace": [
     "./src/built-ins",
     "./src/core",
     "./src/create",
-    "./src/create/template",
     "./src/jsx",
     "./src/layout",
     "./src/signals",
@@ -14,6 +14,7 @@
     "bundle": "deno bundle --minify --platform browser src/landing/main.ts --output src/landing/dist/main.bundle.js",
     "build": "deno task bundle",
     "start": "deno run --allow-net --allow-read src/landing/server.ts",
+    "check": "deno check src/signals/mod.ts src/jsx/jsx-runtime.ts src/core/mod.ts src/built-ins/mod.ts src/create/mod.ts src/layout/mod.ts src/landing/main.ts src/landing/server.ts scripts/sync-versions.ts",
     "test": "deno test -A --unstable-bundle",
     "test:core": "deno test -A --unstable-bundle src/core/tests/",
     "test:signals": "deno test -A --unstable-bundle src/signals/tests/",
@@ -21,7 +22,9 @@
     "test:jsx": "deno test -A --unstable-bundle src/jsx/tests/",
     "test:layout": "deno test -A --unstable-bundle src/layout/tests/",
     "test:landing": "deno test -A --unstable-bundle src/landing/tests/",
-    "playwright:install": "deno run -A npm:playwright@1.48.0 install chromium"
+    "playwright:install": "deno run -A npm:playwright@1.48.0 install chromium",
+    "version:sync": "deno run --allow-read --allow-write --allow-run=deno scripts/sync-versions.ts",
+    "publish:dry-run": "deno publish --dry-run"
   },
   "imports": {
     "@luca/esbuild-deno-loader": "jsr:@luca/esbuild-deno-loader@^0.11.1",
@@ -39,11 +42,22 @@
   },
   "lint": {
     "rules": {
-      "tags": ["jsr"]
+      "tags": [
+        "jsr"
+      ]
     }
   },
   "compilerOptions": {
-    "lib": ["dom", "deno.ns"],
+    "lib": [
+      "dom",
+      "deno.ns"
+    ],
+    "strict": true,
+    "strictFunctionTypes": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": false,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": false
   }
 }

@@ -1,23 +1,255 @@
 name: Publish
+
 on:
-  workflow_dispatch:
+  release:
+    types: [published]
+
+concurrency:
+  group: jsr-publish
+  cancel-in-progress: false
 
 jobs:
-  publish:
-    if: github.ref == 'refs/heads/main'
+  verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
+      tag: ${{ steps.validate.outputs.tag }}
 
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate release tag and main ancestry
+        id: validate
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          TAG_REGEX='^v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?)$'
+          if [[ ! "${RELEASE_TAG}" =~ ${TAG_REGEX} ]]; then
+            echo "::error::Release tag '${RELEASE_TAG}' must match v<semver> (e.g. v1.0.0 or v1.0.0-rc.1)."
+            exit 1
+          fi
+
+          VERSION="${BASH_REMATCH[1]}"
+          git fetch origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Release tag '${RELEASE_TAG}' commit ($(git rev-parse HEAD)) is not an ancestor of origin/main."
+            exit 1
+          fi
+
+          echo "tag=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "Verified ${RELEASE_TAG} (version ${VERSION}) is on main."
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Verify synchronized versions
+        env:
+          RELEASE_VERSION: ${{ steps.validate.outputs.version }}
+        run: deno task version:sync --check "${RELEASE_VERSION}"
+
+      - name: Check formatting
+        run: deno fmt --check
+
+      - name: Lint code
+        run: deno lint
+
+      - name: Typecheck packages
+        run: deno task check
+
+      - name: Install Playwright browsers
+        run: deno run -A npm:playwright@1.48.0 install --with-deps chromium
+
+      - name: Run test suite
+        run: deno task test
+
+      - name: Dry-run publish all 6 packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pkg in src/signals src/jsx src/core src/built-ins src/create src/layout; do
+            echo "::group::Dry-run publish ${pkg}"
+            (cd "${pkg}" && deno publish --dry-run)
+            echo "::endgroup::"
+          done
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: jsr-production
     permissions:
       contents: read
       id-token: write
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout release tag
+        uses: actions/checkout@v4
 
       - name: Set up Deno
         uses: denoland/setup-deno@v2
         with:
-          deno-version: v2.5.2
+          deno-version: v2.x
 
-      - name: Publish package
-        run: deno publish --config ./publish.json
+      - name: Publish packages in topological order
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          is_published() {
+            local pkg_name="$1"
+            local version="$2"
+            local meta_url="https://jsr.io/${pkg_name}/meta.json"
+            local body
+            body="$(curl -fsSL "${meta_url}" 2>/dev/null || true)"
+            if [[ -z "${body}" ]]; then
+              return 1
+            fi
+            echo "${body}" | jq -e --arg v "${version}" '.versions | has($v)' >/dev/null 2>&1
+          }
+
+          wait_for_jsr() {
+            local pkg_name="$1"
+            local version="$2"
+            local max_attempts=18
+            local delay=5
+            for attempt in $(seq 1 "${max_attempts}"); do
+              if is_published "${pkg_name}" "${version}"; then
+                echo "Confirmed ${pkg_name}@${version} is available on JSR."
+                return 0
+              fi
+              echo "Waiting for ${pkg_name}@${version} to propagate on JSR (${attempt}/${max_attempts})..."
+              sleep "${delay}"
+            done
+            echo "::error::Timed out waiting for ${pkg_name}@${version} to appear on JSR."
+            exit 1
+          }
+
+          publish_package() {
+            local dir="$1"
+            local pkg_name="$2"
+            local version="${RELEASE_VERSION}"
+
+            if is_published "${pkg_name}" "${version}"; then
+              echo "${pkg_name}@${version} is already published on JSR; skipping."
+              return 0
+            fi
+
+            local max_attempts=5
+            local delay=10
+            for attempt in $(seq 1 "${max_attempts}"); do
+              echo "Publishing ${pkg_name}@${version} from ${dir} (attempt ${attempt}/${max_attempts})..."
+              if (cd "${dir}" && deno publish); then
+                wait_for_jsr "${pkg_name}" "${version}"
+                return 0
+              fi
+              if is_published "${pkg_name}" "${version}"; then
+                echo "${pkg_name}@${version} appeared on JSR after publish attempt."
+                return 0
+              fi
+              if [[ "${attempt}" -lt "${max_attempts}" ]]; then
+                echo "Publish attempt ${attempt} failed for ${pkg_name}@${version}; retrying in ${delay}s..."
+                sleep "${delay}"
+                delay=$((delay + 10))
+              fi
+            done
+
+            echo "::error::Failed to publish ${pkg_name}@${version} after ${max_attempts} attempts."
+            exit 1
+          }
+
+          echo "::group::Layer 0: @html-props/signals, @html-props/jsx"
+          publish_package src/signals @html-props/signals
+          publish_package src/jsx @html-props/jsx
+          echo "::endgroup::"
+
+          echo "::group::Layer 1: @html-props/core"
+          publish_package src/core @html-props/core
+          echo "::endgroup::"
+
+          echo "::group::Layer 2: @html-props/built-ins, @html-props/create"
+          publish_package src/built-ins @html-props/built-ins
+          publish_package src/create @html-props/create
+          echo "::endgroup::"
+
+          echo "::group::Layer 3: @html-props/layout"
+          publish_package src/layout @html-props/layout
+          echo "::endgroup::"
+
+  sync-develop:
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout develop
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      - name: Back-merge main into develop
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          git fetch origin main:refs/remotes/origin/main
+          if git merge-base --is-ancestor refs/remotes/origin/main HEAD; then
+            echo "develop already contains main; no back-merge needed."
+            exit 0
+          fi
+
+          SYNC_BRANCH="chore/sync-develop-${RELEASE_VERSION}"
+
+          if git merge --no-edit refs/remotes/origin/main -m "chore(release): back-merge main (${RELEASE_TAG}) into develop"; then
+            if git push origin develop; then
+              echo "Successfully back-merged main (${RELEASE_TAG}) into develop."
+              exit 0
+            fi
+
+            echo "Direct push to develop was rejected (likely branch protection); opening a sync PR instead."
+            git push -f origin "HEAD:refs/heads/${SYNC_BRANCH}"
+
+            if ! gh pr list --base develop --head "${SYNC_BRANCH}" --state open --json number --jq 'length' | grep -q '^0$'; then
+              echo "Sync PR for ${SYNC_BRANCH} already exists."
+              exit 0
+            fi
+
+            gh pr create \
+              --base develop \
+              --head "${SYNC_BRANCH}" \
+              --title "chore(release): back-merge main (${RELEASE_TAG}) into develop" \
+              --body "Automated back-merge of \`main\` after publishing \`${RELEASE_TAG}\` to JSR. Direct push to \`develop\` was blocked by branch protection; merge this PR to keep \`develop\` synchronized."
+          else
+            echo "Automatic merge had conflicts; aborting merge and opening a manual sync PR."
+            git merge --abort || true
+
+            if ! gh pr list --base develop --head main --state open --json number --jq 'length' | grep -q '^0$'; then
+              echo "An open sync PR from main into develop already exists."
+              exit 0
+            fi
+
+            gh pr create \
+              --base develop \
+              --head main \
+              --title "chore(release): back-merge main (${RELEASE_TAG}) into develop" \
+              --body "Automated back-merge of \`main\` into \`develop\` after publishing \`${RELEASE_TAG}\` encountered merge conflicts. Please resolve conflicts and merge this PR to resynchronize \`develop\`."
+          fi

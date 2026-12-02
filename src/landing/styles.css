@@ -58,7 +58,8 @@ a:hover {
   color: var(--color-accent-hover);
 }
 @keyframes pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 1;
   }
   50% {

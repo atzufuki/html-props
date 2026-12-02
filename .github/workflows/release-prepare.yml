@@ -1,0 +1,173 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'SemVer version without leading "v" (e.g. 1.0.0 or 1.0.0-rc.1)'
+        required: true
+        type: string
+      base_branch:
+        description: 'Branch to cut the release branch from'
+        required: false
+        default: develop
+        type: string
+
+concurrency:
+  group: release-prepare
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate inputs
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+        run: |
+          set -euo pipefail
+          SEMVER_REGEX='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?$'
+          if [[ ! "${RELEASE_VERSION}" =~ ${SEMVER_REGEX} ]]; then
+            echo "::error::Invalid SemVer version '${RELEASE_VERSION}'. Omit any leading 'v' (e.g. 1.0.0 or 1.0.0-rc.1)."
+            exit 1
+          fi
+          if [[ -z "${BASE_BRANCH}" ]] || [[ ! "${BASE_BRANCH}" =~ ^[a-zA-Z0-9._/-]+$ ]]; then
+            echo "::error::Invalid base_branch '${BASE_BRANCH}'."
+            exit 1
+          fi
+          echo "Validated release version ${RELEASE_VERSION} from ${BASE_BRANCH}."
+
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base_branch }}
+          fetch-depth: 0
+
+      - name: Verify tag and release branch availability
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="v${RELEASE_VERSION}"
+          BRANCH="release/${RELEASE_VERSION}"
+
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null || \
+             [[ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]]; then
+            echo "::error::Tag ${TAG} already exists."
+            exit 1
+          fi
+
+          if [[ -n "$(git ls-remote --heads origin "refs/heads/${BRANCH}")" ]]; then
+            echo "::error::Release branch ${BRANCH} already exists on origin."
+            exit 1
+          fi
+
+          echo "Tag ${TAG} and branch ${BRANCH} are available."
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Cut release branch and synchronize versions
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          git checkout -b "release/${RELEASE_VERSION}"
+          deno task version:sync "${RELEASE_VERSION}"
+          deno task version:sync --check "${RELEASE_VERSION}"
+
+      - name: Check formatting
+        run: deno fmt --check
+
+      - name: Lint code
+        run: deno lint
+
+      - name: Typecheck packages
+        run: deno task check
+
+      - name: Install Playwright browsers
+        run: deno run -A npm:playwright@1.48.0 install --with-deps chromium
+
+      - name: Run test suite
+        run: deno task test
+
+      - name: Commit version bump
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): prepare v${RELEASE_VERSION}"
+          else
+            echo "Working tree already synchronized at ${RELEASE_VERSION}; no version diff to commit."
+          fi
+
+      - name: Dry-run publish all 6 packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pkg in src/signals src/jsx src/core src/built-ins src/create src/layout; do
+            echo "::group::Dry-run publish ${pkg}"
+            (cd "${pkg}" && deno publish --dry-run)
+            echo "::endgroup::"
+          done
+
+      - name: Push release branch and open Release PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+        run: |
+          set -euo pipefail
+          BRANCH="release/${RELEASE_VERSION}"
+          TAG="v${RELEASE_VERSION}"
+
+          git push -u origin "${BRANCH}"
+
+          PR_BODY="$(cat <<EOF
+          ## Release \`${TAG}\`
+
+          Cut from \`${BASE_BRANCH}\` and synchronized all 6 publishable \`@html-props/*\` packages, internal JSR ranges, scaffold template, and \`deno.lock\` to \`${RELEASE_VERSION}\`.
+
+          ### Packages Included (Topological Publish Order)
+          1. **Layer 0:** \`@html-props/signals\`, \`@html-props/jsx\`
+          2. **Layer 1:** \`@html-props/core\`
+          3. **Layer 2:** \`@html-props/built-ins\`, \`@html-props/create\`
+          4. **Layer 3:** \`@html-props/layout\`
+
+          ### Verification Completed
+          - [x] \`deno task version:sync --check ${RELEASE_VERSION}\`
+          - [x] \`deno fmt --check\`
+          - [x] \`deno lint\`
+          - [x] \`deno task check\`
+          - [x] \`deno task test\`
+          - [x] \`deno publish --dry-run\` across all 6 packages
+
+          ### Next Steps
+          1. Review and merge this PR into \`main\`.
+          2. Create and publish GitHub Release \`${TAG}\` targeting \`main\`.
+          3. Approve the \`jsr-production\` environment gate in the **Publish** workflow to publish all 6 packages to JSR and back-merge \`main\` into \`develop\`.
+          EOF
+          )"
+
+          gh pr create \
+            --base main \
+            --head "${BRANCH}" \
+            --title "release: ${TAG}" \
+            --body "${PR_BODY}"
