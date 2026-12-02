@@ -3,10 +3,12 @@
   "version": "1.0.0-beta.2",
   "license": "MIT",
   "exports": {
-    "./jsx-runtime": "./jsx-runtime.ts"
+    "./jsx-runtime": "./jsx-runtime.ts",
+    "./jsx-dev-runtime": "./jsx-runtime.ts"
   },
   "imports": {
-    "@html-props/jsx/jsx-runtime": "./jsx-runtime.ts"
+    "@html-props/jsx/jsx-runtime": "./jsx-runtime.ts",
+    "@html-props/jsx/jsx-dev-runtime": "./jsx-runtime.ts"
   },
   "compilerOptions": {
     "lib": [

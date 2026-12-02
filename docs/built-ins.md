@@ -9,6 +9,45 @@ native HTML elements with the `HTMLPropsMixin`, allowing you to use the declarat
 deno add @html-props/built-ins@^1.0.0-beta
 ```
 
+## Browser Support & Safari Compatibility
+
+`@html-props/built-ins` implements the standard **Customized Built-in Elements** specification (`{ extends: 'div' }`,
+`{ extends: 'button' }`, etc.). This preserves native HTML element semantics, built-in accessibility, form association,
+and `instanceof` checks (for example, `new Button() instanceof HTMLButtonElement` is `true`).
+
+| Browser                       | Support                                        |
+| ----------------------------- | ---------------------------------------------- |
+| Chromium (Chrome, Edge, etc.) | Native                                         |
+| Firefox                       | Native                                         |
+| Safari / WebKit (macOS & iOS) | Requires Customized Built-in Elements polyfill |
+
+Because Safari/WebKit does not natively support Customized Built-in Elements, applications targeting Safari **must**
+load a polyfill such as [`@ungap/custom-elements`](https://github.com/ungap/custom-elements) **before** importing
+`@html-props/built-ins`.
+
+### Loading via HTML `<script>`
+
+Load the polyfill in `<head>` before your module bundle:
+
+```html
+<script src="https://unpkg.com/@ungap/custom-elements"></script>
+<script type="module" src="./main.js"></script>
+```
+
+### Loading via ES Module Import
+
+Import the polyfill at the top of your application entrypoint before importing `@html-props/built-ins`:
+
+```typescript
+// Must be loaded before @html-props/built-ins registers customized built-in tags
+import '@ungap/custom-elements';
+import { Button, Div } from '@html-props/built-ins';
+```
+
+> **Polyfill-free alternative:** Autonomous custom elements (`HTMLPropsMixin(HTMLElement)`) and native intrinsic
+> elements in [`@html-props/jsx`](jsx.md) (`<div>`, `<button>`, etc.) do not use Customized Built-in Elements and work
+> natively in Safari without any polyfill.
+
 ## Usage
 
 Import the elements you need and instantiate them with a props object.

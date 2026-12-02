@@ -52,3 +52,14 @@ import { HTMLPropsMixin } from 'https://esm.sh/jsr/@html-props/core';
 To scaffold a new project quickly, use the CLI tool.
 
 See the [Create App](create.md) documentation for details.
+
+# Browser Support
+
+- **Chromium, Firefox, and Safari/WebKit (native, no polyfill):** `@html-props/core` (autonomous custom elements
+  extending `HTMLElement`), `@html-props/signals`, `@html-props/layout`, and `@html-props/jsx` (with autonomous custom
+  elements or native intrinsic HTML elements).
+- **Safari/WebKit polyfill required for Customized Built-in Elements:** `@html-props/built-ins` (and any custom elements
+  defined with `{ extends: '...' }`) use the standard Customized Built-in Elements API, which is native in Chromium and
+  Firefox and requires a polyfill such as [`@ungap/custom-elements`](https://github.com/ungap/custom-elements) on
+  Safari/WebKit. Load the polyfill before importing `@html-props/built-ins` — see
+  [Built-in Elements](built-ins.md#browser-support--safari-compatibility).

@@ -7,9 +7,14 @@ in web components built with HTML Props.
 ## Features
 
 - **JSX Syntax**: Use JSX syntax to define the structure of your web components.
-- **Integration with HTML Props**: Seamlessly integrates with the HTML Props library to provide a declarative way to
-  define props and child trees.
-- **TypeScript Support**: Written in TypeScript for type safety.
+- **Native Intrinsic Elements**: Render standard HTML tags (`<div>`, `<button>`, `<ul>`, `<li>`, etc.) directly as
+  native DOM elements.
+- **Integration with HTML Props**: Seamlessly renders `HTMLPropsMixin` custom elements and `@html-props/built-ins`
+  wrappers.
+- **Reconciliation `key` Forwarding**: Automatically forwards the JSX `key` prop to `dataset.key` without clobbering
+  other `dataset` fields.
+- **Fragments**: Group sibling nodes with `<>...</>` or `<Fragment>`.
+- **TypeScript Support**: Typed intrinsic elements, `key`, `ref`, `style`, and `dataset` props.
 
 ## Installation
 
@@ -47,28 +52,43 @@ esbuild.build({
 
 ### Defining a Custom Element with JSX
 
-You can now start writing render methods with JSX syntax.
+You can render both native intrinsic HTML elements and `HTMLPropsMixin` components:
 
 ```tsx
 import { HTMLPropsMixin, prop } from '@html-props/core';
 
-const Button = HTMLPropsMixin(HTMLButtonElement).define(
-  'html-button',
-  {
-    extends: 'button',
-  },
-);
+interface Task {
+  id: number;
+  title: string;
+}
 
-class MyElement extends HTMLPropsMixin(HTMLElement, {
-  text: prop('-'),
+class TaskList extends HTMLPropsMixin(HTMLElement, {
+  tasks: prop<Task[]>([]),
 }) {
   render() {
-    return <Button>{this.text}</Button>;
+    return (
+      <div class='task-list'>
+        <h2>Tasks</h2>
+        <ul>
+          {this.tasks.map((task) => (
+            <li key={`task-${task.id}`} dataset={{ status: 'open' }}>
+              {task.title}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
   }
 }
 
-MyElement.define('my-element');
+TaskList.define('task-list');
 ```
+
+### Keys and List Reconciliation
+
+The JSX `key` prop (`string | number`) is automatically forwarded to `dataset.key` on both intrinsic HTML elements and
+custom element components so `@html-props/core`'s reconciler preserves element identity across re-renders. Explicit
+`dataset` fields are preserved and never clobbered.
 
 ## License
 
