@@ -30,6 +30,7 @@ export interface HTMLElementLike {
   readonly nodeType: number;
   readonly localName: string;
   readonly id: string;
+  readonly isConnected?: boolean;
   readonly attributes: NamedNodeMap;
   querySelectorAll(selectors: string): NodeListOf<Element>;
   readonly parentNode: ParentNode | null;

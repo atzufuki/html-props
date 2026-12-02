@@ -1,4 +1,4 @@
-import { batch, effect, type Signal, signal } from '@html-props/signals';
+import { batch, effect, type Signal, signal, untracked } from '@html-props/signals';
 import type { HTMLElementLike, PropsConfig } from './types.ts';
 
 // Unique symbols to avoid any property name conflicts
@@ -26,16 +26,28 @@ interface ManagedNode {
 
 /** Props passed to constructor or applyProps */
 interface Props {
-  ref?: ((el: HTMLElementLike | null) => void) | {
-    current: HTMLElementLike | null;
-  };
+  ref?:
+    | ((el: HTMLElementLike | null) => void)
+    | {
+      current: HTMLElementLike | null;
+    }
+    | null;
   style?: Partial<CSSStyleDeclaration> | string;
   dataset?: Record<string, string | undefined>;
   innerHTML?: string;
   textContent?: string;
-  children?: Node | Node[];
-  content?: Node | Node[];
+  children?: Node | Node[] | null;
+  content?: Node | Node[] | null;
   [key: string]: unknown;
+}
+
+/** Tracked metadata for a previously applied rest property */
+interface TrackedRestProp {
+  existed: boolean;
+  value: unknown;
+  attrName: string;
+  hadAttr: boolean;
+  addedAttr: string | null;
 }
 
 /**
@@ -55,6 +67,12 @@ export class PropsController {
   private connected = false;
   private eventListeners: Map<string, EventListener> = new Map();
   private appliedStyleKeys: Set<string> = new Set();
+  private appliedStringStyle = false;
+  private appliedDatasetKeys: Set<string> = new Set();
+  private appliedEventKeys: Set<string> = new Set();
+  private appliedRestProps: Map<string, TrackedRestProp> = new Map();
+  private appliedCustomPropKeys: Set<string> = new Set();
+  private mountId = 0;
   props: Props = {};
 
   constructor(
@@ -95,12 +113,12 @@ export class PropsController {
     for (const [key, value] of Object.entries(props)) {
       if (this.isCustomProp(key) && this.customProps[key]) {
         this.customProps[key].set(value);
+        this.appliedCustomPropKeys.add(key);
       }
     }
 
-    // Merge defaultProps with constructor props and apply
-    const mergedProps = this.merge(this.defaultProps, props) as Props;
-    this.applyProps(host, mergedProps);
+    // Apply props (each applier merges defaultProps with incoming props)
+    this.applyProps(host, props);
   }
 
   merge(
@@ -190,6 +208,17 @@ export class PropsController {
     this.applyRestProps(target, props);
   }
 
+  private isTemplateResult(value: unknown): boolean {
+    return Boolean(
+      value &&
+        typeof value === 'object' && (
+          '_$litType$' in value || // Lit template result
+          'create' in value || // FAST template result
+          'strings' in value // Tagged template result
+        ),
+    );
+  }
+
   /**
    * Apply content to target element.
    *
@@ -207,26 +236,25 @@ export class PropsController {
 
     // 1. Check if component has render() method
     const hostWithRender = this.host as HTMLElementLike & {
-      render?(): Node | Node[] | null;
+      render?(): Node | Node[] | null | undefined;
     };
     if (hostWithRender.render) {
       const renderResult = hostWithRender.render();
 
       // Only use render() result if it returns actual Node(s), not Lit/FAST template results
-      const isTemplateResult = renderResult &&
-        typeof renderResult === 'object' && (
-          '_$litType$' in renderResult || // Lit template result
-          'create' in renderResult || // FAST template result
-          'strings' in renderResult // Tagged template result
-        );
-
-      if (!isTemplateResult && renderResult != null) {
-        this.currentRender = renderResult;
-        const nodes = this.normalizeChildren(
-          Array.isArray(renderResult) ? renderResult : [renderResult],
-        );
-        target.replaceChildren(...nodes);
-        return;
+      if (!this.isTemplateResult(renderResult)) {
+        if (renderResult != null) {
+          this.currentRender = renderResult;
+          const nodes = this.normalizeChildren(
+            Array.isArray(renderResult) ? renderResult : [renderResult],
+          );
+          target.replaceChildren(...nodes);
+          return;
+        } else if (this.currentRender !== null) {
+          this.currentRender = [];
+          target.replaceChildren();
+          return;
+        }
       }
     }
 
@@ -247,10 +275,12 @@ export class PropsController {
     }
 
     // content/children for Node-based content
-    const nodeContent = content ?? children;
-    if (nodeContent === undefined) return; // Preserve existing (HTML upgrade)
+    if (!('content' in this.props) && !('children' in this.props)) {
+      return; // Preserve existing (HTML upgrade)
+    }
 
-    const nodes = this.normalizeChildren(
+    const nodeContent = content ?? children;
+    const nodes = nodeContent == null ? [] : this.normalizeChildren(
       Array.isArray(nodeContent) ? nodeContent : [nodeContent],
     );
     target.replaceChildren(...nodes);
@@ -268,21 +298,36 @@ export class PropsController {
     if (!target.style) return;
 
     // Get the controller for this target (may be different from 'this' during morphing)
-    const targetController = (target as unknown as ManagedNode)[PROPS_CONTROLLER];
-    const trackedKeys = targetController?.appliedStyleKeys ??
-      this.appliedStyleKeys;
+    const targetController = (target as unknown as ManagedNode)[PROPS_CONTROLLER] ?? this;
+    const trackedKeys = targetController.appliedStyleKeys;
+
+    // Get default styles from target's config (if available)
+    const defaultStyle = targetController.defaultProps?.style as
+      | Record<string, string>
+      | string
+      | undefined;
 
     // Handle string style - replaces everything
     if (typeof style === 'string') {
       trackedKeys.clear();
+      targetController.appliedStringStyle = true;
       target.setAttribute('style', style);
       return;
     }
 
-    // Get default styles from target's config (if available)
-    const defaultStyle = targetController?.defaultProps?.style as
-      | Record<string, string>
-      | undefined;
+    // If previous style was a string and incoming style is not a string, clear old inline style first
+    if (targetController.appliedStringStyle) {
+      targetController.appliedStringStyle = false;
+      target.removeAttribute('style');
+    }
+
+    // If incoming style is undefined and default style is a string, apply default string style
+    if (style === undefined && typeof defaultStyle === 'string') {
+      trackedKeys.clear();
+      targetController.appliedStringStyle = true;
+      target.setAttribute('style', defaultStyle);
+      return;
+    }
 
     // Merge default styles with incoming styles
     // Incoming styles override defaults
@@ -314,46 +359,204 @@ export class PropsController {
   }
 
   private applyDataset(target: HTMLElementLike, dataset: Props['dataset']) {
-    if (!dataset) return;
     if (!target.dataset) return;
-    Object.assign(target.dataset, dataset);
-  }
 
-  applyRef(target: HTMLElementLike, ref: Props['ref']) {
-    if (!ref) return;
-    this.ref = ref;
-    if (typeof ref === 'function') {
-      ref(target);
-    } else if (typeof ref === 'object' && 'current' in ref) {
-      ref.current = target;
+    const targetController = (target as unknown as ManagedNode)[PROPS_CONTROLLER] ?? this;
+    const trackedKeys = targetController.appliedDatasetKeys;
+    const defaultDataset = targetController.defaultProps?.dataset as
+      | Record<string, string | undefined>
+      | undefined;
+
+    const mergedDataset: Record<string, string | undefined> = {
+      ...(defaultDataset && typeof defaultDataset === 'object' ? defaultDataset : {}),
+      ...(dataset && typeof dataset === 'object' ? dataset : {}),
+    };
+
+    const newKeys = new Set<string>();
+    for (const [key, value] of Object.entries(mergedDataset)) {
+      if (value !== undefined) {
+        newKeys.add(key);
+      }
+    }
+
+    // Remove dataset keys that were previously applied but omitted (or set to undefined)
+    for (const key of trackedKeys) {
+      if (!newKeys.has(key)) {
+        delete target.dataset[key];
+      }
+    }
+
+    // Apply present dataset entries
+    for (const key of newKeys) {
+      const value = mergedDataset[key]!;
+      if (target.dataset[key] !== value) {
+        target.dataset[key] = value;
+      }
+    }
+
+    // Update tracked keys
+    trackedKeys.clear();
+    for (const key of newKeys) {
+      trackedKeys.add(key);
     }
   }
 
-  private applyEventHandlers(target: HTMLElementLike, props: Props) {
-    for (const [key, value] of Object.entries(props)) {
-      if (this.isEventHandler(key)) {
-        (target as unknown as Record<string, unknown>)[key] = value;
+  private clearRef(ref: Props['ref'] | null, target: HTMLElementLike) {
+    if (!ref) return;
+    if (typeof ref === 'function') {
+      ref(null);
+    } else if (typeof ref === 'object' && 'current' in ref) {
+      if (ref.current === target) {
+        ref.current = null;
       }
     }
   }
 
-  private applyRestProps(target: HTMLElementLike, props: Props) {
-    const reserved = new Set([
-      'ref',
-      'style',
-      'dataset',
-      'innerHTML',
-      'textContent',
-      'children',
-      'content',
-      'shadow',
-    ]);
-    for (const [key, value] of Object.entries(props)) {
-      if (reserved.has(key)) continue;
-      if (this.isEventHandler(key)) continue;
-      if (this.isCustomProp(key)) continue;
+  applyRef(target: HTMLElementLike, ref: Props['ref']) {
+    const nextRef = ref ?? null;
+    if (this.ref !== nextRef) {
+      this.clearRef(this.ref, target);
+      this.ref = nextRef;
+      if (nextRef) {
+        if (typeof nextRef === 'function') {
+          nextRef(target);
+        } else if (typeof nextRef === 'object' && 'current' in nextRef) {
+          nextRef.current = target;
+        }
+      }
+    } else if (nextRef && typeof nextRef === 'object' && 'current' in nextRef) {
+      nextRef.current = target;
+    }
+  }
 
+  private applyEventHandlers(target: HTMLElementLike, props: Props) {
+    const targetController = (target as unknown as ManagedNode)[PROPS_CONTROLLER] ?? this;
+    const trackedKeys = targetController.appliedEventKeys;
+    const nextEvents = new Map<string, unknown>();
+
+    // Start with default event handlers from config
+    for (const [key, value] of Object.entries(targetController.defaultProps)) {
+      if (this.isEventHandler(key) && !targetController.isCustomProp(key) && value != null) {
+        nextEvents.set(key, value);
+      }
+    }
+
+    // Overlay incoming event handlers
+    for (const [key, value] of Object.entries(props)) {
+      if (!this.isEventHandler(key) || targetController.isCustomProp(key)) continue;
+      if (value === null) {
+        nextEvents.delete(key);
+      } else if (value !== undefined) {
+        nextEvents.set(key, value);
+      }
+    }
+
+    // Clear previously applied event handlers that are no longer present
+    for (const key of trackedKeys) {
+      if (!nextEvents.has(key)) {
+        (target as unknown as Record<string, unknown>)[key] = null;
+      }
+    }
+
+    // Apply present event handlers
+    for (const [key, value] of nextEvents) {
       (target as unknown as Record<string, unknown>)[key] = value;
+    }
+
+    // Update tracked keys
+    trackedKeys.clear();
+    for (const key of nextEvents.keys()) {
+      trackedKeys.add(key);
+    }
+  }
+
+  private getCandidateAttrName(key: string): string {
+    if (key === 'className') return 'class';
+    if (key === 'htmlFor') return 'for';
+    if (key.startsWith('aria') && key.length > 4) {
+      return 'aria-' + key.slice(4).toLowerCase();
+    }
+    return key.toLowerCase();
+  }
+
+  private static readonly RESERVED_PROPS = new Set([
+    'ref',
+    'style',
+    'dataset',
+    'innerHTML',
+    'textContent',
+    'children',
+    'content',
+    'shadow',
+  ]);
+
+  private applyRestProps(target: HTMLElementLike, props: Props) {
+    const targetController = (target as unknown as ManagedNode)[PROPS_CONTROLLER] ?? this;
+    const trackedProps = targetController.appliedRestProps;
+    const nextRest = new Map<string, unknown>();
+
+    // Start with default rest props from config
+    for (const [key, value] of Object.entries(targetController.defaultProps)) {
+      if (PropsController.RESERVED_PROPS.has(key)) continue;
+      if (this.isEventHandler(key)) continue;
+      if (targetController.isCustomProp(key)) continue;
+      if (value !== undefined) {
+        nextRest.set(key, value);
+      }
+    }
+
+    // Overlay incoming rest props
+    for (const [key, value] of Object.entries(props)) {
+      if (PropsController.RESERVED_PROPS.has(key)) continue;
+      if (this.isEventHandler(key)) continue;
+      if (targetController.isCustomProp(key)) continue;
+      if (value !== undefined) {
+        nextRest.set(key, value);
+      }
+    }
+
+    const targetRecord = target as unknown as Record<string, unknown>;
+
+    // Clear/reset previously applied props that are omitted in nextRest
+    for (const [key, entry] of trackedProps) {
+      if (!nextRest.has(key)) {
+        if (entry.addedAttr && typeof target.removeAttribute === 'function') {
+          target.removeAttribute(entry.addedAttr);
+        }
+        if (entry.existed) {
+          if (!Object.is(targetRecord[key], entry.value)) {
+            targetRecord[key] = entry.value;
+          }
+        } else {
+          delete targetRecord[key];
+        }
+        trackedProps.delete(key);
+      }
+    }
+
+    // Apply present rest props, recording initial state on first application
+    for (const [key, value] of nextRest) {
+      let entry = trackedProps.get(key);
+      if (!entry) {
+        const existed = key in target;
+        const initialValue = existed ? targetRecord[key] : undefined;
+        const attrName = this.getCandidateAttrName(key);
+        const hadAttr = typeof target.hasAttribute === 'function' ? target.hasAttribute(attrName) : false;
+        entry = { existed, value: initialValue, attrName, hadAttr, addedAttr: null };
+        trackedProps.set(key, entry);
+        targetRecord[key] = value;
+      } else if (!Object.is(targetRecord[key], value)) {
+        targetRecord[key] = value;
+      }
+
+      if (
+        !entry.hadAttr &&
+        !entry.addedAttr &&
+        typeof target.hasAttribute === 'function' &&
+        target.hasAttribute(entry.attrName)
+      ) {
+        entry.addedAttr = entry.attrName;
+      }
     }
   }
 
@@ -361,17 +564,41 @@ export class PropsController {
    * Apply custom props from new props object.
    * Used during morphing to update signal-backed props.
    */
-  applyCustomProps(props: Props) {
+  applyCustomProps(props: Props): boolean {
+    let changed = false;
     // Batch all signal updates to prevent multiple effect triggers.
     // Without batching, each signal.set() triggers effects immediately,
     // which can cause render() to be called with partially updated state.
     batch(() => {
+      const nextKeys = new Set<string>();
       for (const [key, value] of Object.entries(props)) {
         if (this.isCustomProp(key) && this.customProps[key]) {
-          this.customProps[key].set(value);
+          nextKeys.add(key);
+          if (!Object.is(untracked(this.customProps[key]), value)) {
+            changed = true;
+            this.customProps[key].set(value);
+          }
         }
       }
+
+      // Reset previously applied custom props that are now omitted back to their defaults
+      for (const key of this.appliedCustomPropKeys) {
+        if (!nextKeys.has(key) && this.customProps[key]) {
+          const cfg = this.propsConfig?.[key];
+          const defaultValue = cfg && typeof cfg === 'object' && 'default' in cfg ? cfg.default : undefined;
+          if (!Object.is(untracked(this.customProps[key]), defaultValue)) {
+            changed = true;
+            this.customProps[key].set(defaultValue);
+          }
+        }
+      }
+
+      this.appliedCustomPropKeys.clear();
+      for (const key of nextKeys) {
+        this.appliedCustomPropKeys.add(key);
+      }
     });
+    return changed;
   }
 
   // ============================================
@@ -410,30 +637,40 @@ export class PropsController {
 
   defaultUpdate() {
     const hostWithRender = this.host as HTMLElementLike & {
-      render?(): Node | Node[] | null;
+      render?(): Node | Node[] | null | undefined;
     };
-    if (hostWithRender.render) {
-      // Use shadowRoot if available, otherwise host element
-      const target = (this.host.shadowRoot ?? this.host) as HTMLElementLike;
+    if (!hostWithRender.render) return;
 
-      if (this.currentRender === null) {
-        // First render
-        this.applyContent(target);
-        this.currentRender = Array.from(target.childNodes);
-      } else {
-        const nextRender = hostWithRender.render();
+    // Use shadowRoot if available, otherwise host element
+    const target = (this.host.shadowRoot ?? this.host) as HTMLElementLike;
+    const nextRender = hostWithRender.render();
 
-        if (nextRender) {
-          const prevChildren = Array.from(target.childNodes);
-          const nextChildren = this.normalizeChildren(
-            Array.isArray(nextRender) ? nextRender : [nextRender],
-          );
-
-          this.reconcile(prevChildren, nextChildren, target);
-          this.currentRender = Array.from(target.childNodes);
-        }
-      }
+    if (this.isTemplateResult(nextRender)) {
+      return;
     }
+
+    if (nextRender == null) {
+      // Only clear if render() previously owned rendered children.
+      // Preserves Light DOM content for side-effect-only render() components (e.g., layout Column/Row/Container).
+      if (this.currentRender !== null) {
+        const prevChildren = Array.from(target.childNodes);
+        this.reconcile(prevChildren, [], target);
+        this.currentRender = [];
+      }
+      return;
+    }
+
+    const prevChildren = Array.from(target.childNodes);
+    const nextChildren = this.normalizeChildren(
+      Array.isArray(nextRender) ? nextRender : [nextRender],
+    );
+
+    if (this.currentRender === null && prevChildren.length === 0) {
+      target.replaceChildren(...nextChildren);
+    } else {
+      this.reconcile(prevChildren, nextChildren, target);
+    }
+    this.currentRender = Array.from(target.childNodes);
   }
 
   // ============================================
@@ -790,44 +1027,57 @@ export class PropsController {
       const fromController = from[PROPS_CONTROLLER];
       const toController = to[PROPS_CONTROLLER];
       if (fromController && toController) {
+        const prevProps = fromController.props;
         const props = toController.props;
         const target = from as unknown as HTMLElementLike;
+
+        // Keep controller.props up to date with latest morphed props
+        fromController.props = props;
 
         // Use the target's controller to apply props (correct propsConfig context)
         fromController.applyProps(target, props);
 
-        // Apply custom props (signal-backed) to trigger reactive updates
-        fromController.applyCustomProps(props);
         // Apply ref using target controller's context
         fromController.applyRef(target, props.ref);
 
-        // If the target has a render method and custom props were updated,
-        // we need to trigger a re-render so it can morph its own children
-        // (e.g., Dialog component with 'actions' prop containing Node[])
-        const targetWithRender = target as HTMLElementLike & {
-          render?(): Node | Node[] | null;
-        };
-        if (targetWithRender.render && fromController.hasCustomProps()) {
-          fromController.requestUpdate();
-        }
+        // Apply custom props (signal-backed) to trigger reactive updates.
+        // Reactive effects handle re-rendering only when tracked custom props change.
+        fromController.applyCustomProps(props);
 
         // Handle direct content props (innerHTML, textContent) - these replace all children
         if (this.applyDirectContent(target, props)) {
           return; // Direct content applied, no need to recurse
         }
 
-        // Recurse children - normalize to ensure all are Node objects
-        const nextContent = props.content || props.children;
+        // Recurse children - normalize to ensure all are Node objects.
+        // Reconcile when content/children is explicitly provided (including null/undefined/[]),
+        // or when previously provided content/textContent/innerHTML was omitted.
+        const hasNextContent = 'content' in props || 'children' in props;
+        const hadPrevContent = 'content' in prevProps ||
+          'children' in prevProps ||
+          ('innerHTML' in prevProps && prevProps.innerHTML !== undefined) ||
+          ('textContent' in prevProps && prevProps.textContent !== undefined);
 
-        if (nextContent) {
+        if (hasNextContent) {
+          const nextContent = props.content ?? props.children;
           const prevChildren = Array.from(from.childNodes);
-          const nextChildren = fromController.normalizeChildren(
+          const nextChildren = nextContent == null ? [] : fromController.normalizeChildren(
             Array.isArray(nextContent) ? nextContent : [nextContent],
           );
 
           fromController.reconcile(
             prevChildren,
             nextChildren,
+            from as unknown as HTMLElementLike,
+          );
+        } else if (
+          hadPrevContent &&
+          (fromController.currentRender === null || target.shadowRoot !== null)
+        ) {
+          const prevChildren = Array.from(from.childNodes);
+          fromController.reconcile(
+            prevChildren,
+            [],
             from as unknown as HTMLElementLike,
           );
         }
@@ -984,6 +1234,14 @@ export class PropsController {
     this.eventListeners.clear();
   }
 
+  nextMountId(): number {
+    return ++this.mountId;
+  }
+
+  isCurrentMount(id: number): boolean {
+    return this.mountId === id;
+  }
+
   /**
    * Called AFTER super.connectedCallback().
    * Sets up effects for reactive updates.
@@ -1000,13 +1258,8 @@ export class PropsController {
     const reflectDispose = effect(() => this.reflectAttributes());
 
     this.cleanup = () => {
-      if (this.ref) {
-        if (typeof this.ref === 'function') {
-          this.ref(null);
-        } else if (typeof this.ref === 'object' && 'current' in this.ref) {
-          this.ref.current = null;
-        }
-      }
+      this.clearRef(this.ref, this.host);
+      this.ref = null;
       renderDispose();
       reflectDispose();
       this.cleanupEventListeners();
@@ -1018,7 +1271,11 @@ export class PropsController {
    * This applies content directly to Light DOM, bypassing the guard.
    */
   updateContent(target: HTMLElementLike) {
-    this.applyLightDomContentDirect(target);
+    const nodeContent = this.props.content;
+    const nodes = nodeContent == null ? [] : this.normalizeChildren(
+      Array.isArray(nodeContent) ? nodeContent : [nodeContent],
+    );
+    target.replaceChildren(...nodes);
   }
 
   /**
@@ -1036,7 +1293,7 @@ export class PropsController {
 
   /**
    * Direct Light DOM content application (no guard).
-   * Called by both applyLightDomContent and updateContent.
+   * Called by applyLightDomContent.
    */
   private applyLightDomContentDirect(target: HTMLElementLike) {
     const { content, children, innerHTML, textContent } = this.props;
@@ -1054,10 +1311,12 @@ export class PropsController {
     }
 
     // content/children for Node-based content
-    const nodeContent = content ?? children;
-    if (nodeContent === undefined) return; // Preserve existing (HTML upgrade)
+    if (!('content' in this.props) && !('children' in this.props)) {
+      return; // Preserve existing (HTML upgrade)
+    }
 
-    const nodes = this.normalizeChildren(
+    const nodeContent = content ?? children;
+    const nodes = nodeContent == null ? [] : this.normalizeChildren(
       Array.isArray(nodeContent) ? nodeContent : [nodeContent],
     );
     target.replaceChildren(...nodes);
@@ -1066,6 +1325,7 @@ export class PropsController {
   onDisconnected() {
     this.connected = false;
     this.lightDomApplied = false; // Reset for reconnection
+    this.mountId++;
     if (this.cleanup) {
       this.cleanup();
       this.cleanup = null;
