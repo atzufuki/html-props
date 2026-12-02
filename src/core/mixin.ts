@@ -16,7 +16,7 @@ export interface HTMLPropsElementConstructor<
       ref?: RefObject<any> | ((el: InstanceType<T>) => void);
       children?: any;
       content?: any;
-      shadow?: boolean | ShadowRootInit;
+      shadow?: boolean | 'open' | 'closed' | ShadowRootInit;
     } & P,
     ...args: any[]
   ): InstanceType<T> & IP & {
@@ -59,7 +59,7 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
     static [HTML_PROPS_MIXIN] = true;
 
     // Single Symbol property to avoid any conflicts
-    [PROPS_CONTROLLER]: PropsController;
+    declare [PROPS_CONTROLLER]: PropsController;
 
     static define(tagName: string, options?: any) {
       customElements.define(tagName, this as any, options);
@@ -67,8 +67,13 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
     }
 
     static get observedAttributes() {
+      const baseAttrs = (Base as { observedAttributes?: string[] }).observedAttributes;
       const propsConfig = (this as any).__propsConfig as PropsConfig | undefined;
-      return getObservedAttributes(propsConfig);
+      const ownAttrs = getObservedAttributes(propsConfig);
+      if (!baseAttrs || baseAttrs.length === 0) {
+        return ownAttrs;
+      }
+      return Array.from(new Set([...baseAttrs, ...ownAttrs]));
     }
 
     constructor(...args: any[]) {
@@ -95,31 +100,36 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
         }
       }
 
+      const existingShadowRoot = this[PROPS_CONTROLLER]?.getShadowRoot() ?? null;
+      let shadowRoot: ShadowRoot | null = existingShadowRoot;
       const shadowOpt = props.shadow ?? (this.constructor as any).shadow ?? defaultShadow;
-      if (shadowOpt && !this.shadowRoot) {
+      if (shadowOpt && !shadowRoot && !this.shadowRoot) {
         const shadowInit = typeof shadowOpt === 'object'
           ? shadowOpt
           : { mode: (shadowOpt === 'closed' || shadowOpt === 'open') ? shadowOpt : 'open' };
-        this.attachShadow(shadowInit);
+        shadowRoot = this.attachShadow(shadowInit);
       }
 
-      this[PROPS_CONTROLLER] = new PropsController(this, propsConfig, props);
+      this[PROPS_CONTROLLER] = new PropsController(this, propsConfig, props, shadowRoot);
     }
 
     override connectedCallback() {
       if ((this as any).__html_props_phantom) return;
 
-      // 1. Apply Light DOM content FIRST so slots see it (for Lit/FAST wrappers)
+      // 1. Apply deferred DOM props (style, dataset, inline events, rest props) on first connection
+      this[PROPS_CONTROLLER].applyInitialProps(this);
+
+      // 2. Apply Light DOM content so slots see it (for Lit/FAST wrappers)
       this[PROPS_CONTROLLER].applyLightDomContent(this);
 
-      // 2. Call super.connectedCallback (Lit/FAST will initialize and render)
+      // 3. Call super.connectedCallback (Lit/FAST will initialize and render)
       // @ts-ignore
       if (super.connectedCallback) super.connectedCallback();
 
-      // 3. Apply ref now that element is fully connected
+      // 4. Apply ref now that element is fully connected
       this[PROPS_CONTROLLER].applyRef(this, this[PROPS_CONTROLLER].props.ref);
 
-      // 4. Set up effects AFTER super (so Lit/FAST is initialized)
+      // 5. Set up effects AFTER super (so Lit/FAST is initialized)
       this[PROPS_CONTROLLER].onConnected();
 
       if ((this as any).mountedCallback) {
@@ -184,17 +194,24 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
       if (super.forceUpdate) super.forceUpdate();
       this[PROPS_CONTROLLER]?.forceUpdate();
     }
+  }
 
-    get content() {
-      return this[PROPS_CONTROLLER]?.props?.content;
-    }
-
-    set content(value: any) {
-      if (this[PROPS_CONTROLLER]) {
-        this[PROPS_CONTROLLER].props.content = value;
-        this[PROPS_CONTROLLER].updateContent(this);
-      }
-    }
+  // Only define the declarative `content` getter/setter when Base.prototype does not already
+  // expose a native `content` property (e.g., HTMLTemplateElement.prototype.content or
+  // HTMLMetaElement.prototype.content).
+  if (!Base.prototype || !('content' in Base.prototype)) {
+    Object.defineProperty(HTMLPropsElement.prototype, 'content', {
+      get() {
+        return this[PROPS_CONTROLLER]?.props?.content;
+      },
+      set(value: any) {
+        if (this[PROPS_CONTROLLER]) {
+          this[PROPS_CONTROLLER].props.content = value;
+          this[PROPS_CONTROLLER].updateContent(this);
+        }
+      },
+      configurable: true,
+    });
   }
 
   if (config && typeof config === 'object') {

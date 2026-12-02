@@ -97,7 +97,7 @@ export function morphNode(
       reconcileFn(prevChildren, nextChildren, target);
     } else if (
       hadPrevContent &&
-      (fromController.currentRender === null || target.shadowRoot !== null)
+      (fromController.currentRender === null || fromController.getRenderTarget() !== target)
     ) {
       const prevChildren = Array.from(from.childNodes);
       reconcileFn(prevChildren, [], target);

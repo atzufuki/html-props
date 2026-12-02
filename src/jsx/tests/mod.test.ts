@@ -691,6 +691,8 @@ Deno.test({
           ) as HTMLElement;
           const customPropKey = jsx(KeyedEl, { key: 'prop-key', dataset: { role: 'spread' } }) as HTMLElement;
 
+          document.body.append(customWithDataset, customNumericZero, customExplicitKey, customPropKey);
+
           const intrinsicDataset = { role: 'row', status: 'open' };
           const intrinsicWithDataset = jsx('li', { dataset: intrinsicDataset, children: 'Row 1' }, 'row-1') as HTMLElement;
           const intrinsicNumericZero = jsx('li', { children: 'Zero' }, 0) as HTMLElement;

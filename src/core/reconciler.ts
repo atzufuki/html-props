@@ -14,20 +14,83 @@ interface IndexBucket {
   cursor: number;
 }
 
+const VALID_INPUT_TYPES = new Set([
+  'hidden',
+  'text',
+  'search',
+  'tel',
+  'url',
+  'email',
+  'password',
+  'date',
+  'month',
+  'week',
+  'time',
+  'datetime-local',
+  'number',
+  'range',
+  'color',
+  'checkbox',
+  'radio',
+  'file',
+  'submit',
+  'image',
+  'reset',
+  'button',
+]);
+
+function getNodeId(node: ManagedNode): string {
+  const id = node.id;
+  if (id) return id;
+  const controller = node[PROPS_CONTROLLER];
+  if (controller && !controller.propsApplied) {
+    const propId = ('id' in controller.props && controller.props.id !== undefined)
+      ? controller.props.id
+      : controller.propsState.defaultProps.id;
+    if (propId != null && propId !== '') return String(propId);
+  }
+  return '';
+}
+
+function getNodeDatasetKey(node: ManagedNode): string | undefined {
+  const datasetKey = node.dataset?.key;
+  if (datasetKey) return datasetKey;
+  const controller = node[PROPS_CONTROLLER];
+  if (controller && (!controller.propsApplied || !node.dataset)) {
+    const propsDataset = controller.props.dataset;
+    const defaultDataset = controller.propsState.defaultProps.dataset as
+      | Record<string, string | undefined>
+      | undefined;
+    const propsKey = (propsDataset && 'key' in propsDataset) ? propsDataset.key : defaultDataset?.key;
+    if (propsKey) return String(propsKey);
+  }
+  return undefined;
+}
+
+function getInputType(node: ManagedNode): string {
+  const controller = node[PROPS_CONTROLLER];
+  if (controller && !controller.propsApplied) {
+    const propType = ('type' in controller.props && controller.props.type !== undefined)
+      ? controller.props.type
+      : controller.propsState.defaultProps.type;
+    if (propType !== undefined) {
+      const normalized = String(propType).toLowerCase();
+      return VALID_INPUT_TYPES.has(normalized) ? normalized : 'text';
+    }
+  }
+  return node.type ?? '';
+}
+
 /**
  * Get the matching key for a node.
- * Priority: id attribute > dataset.key > props.dataset.key
+ * Priority: id attribute / pending props.id > dataset.key / pending props.dataset.key
  */
 export function getNodeKey(node: ManagedNode | null): string | null {
   if (!node) return null;
-  const id = node.id;
+  const id = getNodeId(node);
   if (id) return `id:${id}`;
-  const datasetKey = node.dataset?.key;
+  const datasetKey = getNodeDatasetKey(node);
   if (datasetKey) return `key:${datasetKey}`;
-  const propsKey = node[PROPS_CONTROLLER]?.props?.dataset?.key;
-  if (propsKey) {
-    return `key:${propsKey}`;
-  }
   return null;
 }
 
@@ -144,6 +207,7 @@ function isStaticManagedNodeEqual(
   const fromController = from[PROPS_CONTROLLER];
   const toController = to[PROPS_CONTROLLER];
   if (!fromController || !toController) return false;
+  if (!fromController.propsApplied) return false;
 
   // Custom components with render() or reactive custom props always go through normal morphing
   if (
@@ -163,10 +227,11 @@ function isStaticManagedNodeEqual(
 
   // Verify live DOM matches the critical static property (guards against imperative DOM mutations)
   if (from.localName === 'link') {
-    if (typeof toProps.href === 'string') {
-      return from.getAttribute?.('href') === toProps.href;
+    const expectedHref = toProps.href !== undefined ? toProps.href : toController.propsState.defaultProps.href;
+    if (typeof expectedHref === 'string') {
+      return from.getAttribute?.('href') === expectedHref;
     }
-    if (toProps.href === undefined) {
+    if (expectedHref === undefined) {
       return !from.hasAttribute?.('href');
     }
     return false;
@@ -217,8 +282,9 @@ function collectDescendantIdsFromManagedContent(
   if ('nodeType' in content) {
     const child = content as ManagedNode;
     if (child.nodeType === ELEMENT_NODE) {
-      if (child.id) {
-        ids.push(child.id);
+      const childId = getNodeId(child);
+      if (childId) {
+        ids.push(childId);
       }
       collectDescendantIds(child, ids);
     }
@@ -226,14 +292,31 @@ function collectDescendantIdsFromManagedContent(
 }
 
 function collectDescendantIds(node: ManagedNode, ids: string[]): void {
-  if (
-    node.querySelectorAll &&
-    (node.childElementCount === undefined || node.childElementCount > 0)
-  ) {
-    const elements = node.querySelectorAll('[id]');
-    for (let i = 0; i < elements.length; i++) {
-      const id = elements[i]!.id;
-      if (id) ids.push(id);
+  if (node.isConnected) {
+    if (
+      node.querySelectorAll &&
+      (node.childElementCount === undefined || node.childElementCount > 0)
+    ) {
+      const elements = node.querySelectorAll('[id]');
+      for (let i = 0; i < elements.length; i++) {
+        const id = elements[i]!.id;
+        if (id) ids.push(id);
+      }
+    }
+    return;
+  }
+
+  // Unconnected node: inspect live element children (which may include unconnected managed nodes
+  // whose deferred `id` lives in controller.props until connectedCallback() runs).
+  const childNodes = node.childNodes;
+  if (childNodes && childNodes.length > 0) {
+    for (let i = 0; i < childNodes.length; i++) {
+      const child = childNodes[i] as unknown as ManagedNode;
+      if (child && child.nodeType === ELEMENT_NODE) {
+        const childId = getNodeId(child);
+        if (childId) ids.push(childId);
+        collectDescendantIds(child, ids);
+      }
     }
   }
 
@@ -300,7 +383,7 @@ function getPhase4BucketKey(node: ManagedNode | null): string | null {
   if (node.nodeType === TEXT_NODE) return '#text';
   if (node.nodeType === ELEMENT_NODE && node.localName) {
     if (node.localName === 'input') {
-      return `input:${node.type ?? ''}`;
+      return `input:${getInputType(node)}`;
     }
     return `el:${node.localName}`;
   }
@@ -342,7 +425,7 @@ export function matchNodes(
     if (from.localName !== to.localName) return 'none';
 
     // For inputs, also check type attribute
-    if (from.localName === 'input' && from.type !== to.type) {
+    if (from.localName === 'input' && getInputType(from) !== getInputType(to)) {
       return 'none';
     }
 
@@ -687,7 +770,7 @@ export function reconcile(
             const fromIdx = indices[i]!;
             if (!unmatchedFrom.has(fromIdx)) continue;
 
-            const match = matchNodes(fromChildren[fromIdx], toNode);
+            const match = matchNodes(fromChildren[fromIdx], toNode, fromKeys[fromIdx], toKeys[toIdx]);
             if (match !== 'none') {
               matches[toIdx] = fromIdx;
               operations[toIdx] = match;

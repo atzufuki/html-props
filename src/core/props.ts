@@ -65,7 +65,18 @@ export function setupProps(
     if (isPropConfig(config)) {
       // Use 'in' check to preserve null as a valid default
       const defaultValue = 'default' in config ? config.default : undefined;
-      state.customProps[key] = signal(defaultValue);
+
+      // Standard lazy property upgrade: capture any pre-existing own property value
+      // set on the element before customElements.define() upgraded it, then delete the
+      // own property before defining the reactive accessor.
+      const hostRecord = host as unknown as Record<string, unknown>;
+      let initialValue = defaultValue;
+      if (Object.prototype.hasOwnProperty.call(host, key)) {
+        initialValue = hostRecord[key];
+        delete hostRecord[key];
+      }
+
+      state.customProps[key] = signal(initialValue);
 
       Object.defineProperty(host, key, {
         get: () => state.customProps[key](),
