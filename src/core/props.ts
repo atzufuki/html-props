@@ -1,6 +1,6 @@
 import { batch, signal, untracked } from '@html-props/signals';
 import { type PropEventManager, shouldDispatchPropEvent } from './events.ts';
-import { isEventHandlerKey, normalizeChildren, type Props, type PropsState } from './internal.ts';
+import { hasExactTextContent, isEventHandlerKey, normalizeChildren, type Props, type PropsState } from './internal.ts';
 import { isPropConfig } from './prop.ts';
 import { applyStyle, createStyleState } from './styles.ts';
 import type { HTMLElementLike, PropsConfig } from './types.ts';
@@ -14,6 +14,16 @@ const RESERVED_PROPS = new Set([
   'children',
   'content',
   'shadow',
+]);
+
+const URL_REFLECTED_PROPS = new Set([
+  'href',
+  'src',
+  'action',
+  'cite',
+  'data',
+  'formAction',
+  'poster',
 ]);
 
 /**
@@ -103,6 +113,8 @@ export function applyDataset(
     | Record<string, string | undefined>
     | undefined;
 
+  if (!dataset && !defaultDataset && trackedKeys.size === 0) return;
+
   const mergedDataset: Record<string, string | undefined> = {
     ...(defaultDataset && typeof defaultDataset === 'object' ? defaultDataset : {}),
     ...(dataset && typeof dataset === 'object' ? dataset : {}),
@@ -165,16 +177,20 @@ export function applyEventHandlers(
     }
   }
 
+  const targetRecord = target as unknown as Record<string, unknown>;
+
   // Clear previously applied event handlers that are no longer present
   for (const key of trackedKeys) {
-    if (!nextEvents.has(key)) {
-      (target as unknown as Record<string, unknown>)[key] = null;
+    if (!nextEvents.has(key) && targetRecord[key] !== null) {
+      targetRecord[key] = null;
     }
   }
 
-  // Apply present event handlers
+  // Apply present event handlers only when changed
   for (const [key, value] of nextEvents) {
-    (target as unknown as Record<string, unknown>)[key] = value;
+    if (targetRecord[key] !== value) {
+      targetRecord[key] = value;
+    }
   }
 
   // Update tracked keys
@@ -256,7 +272,15 @@ export function applyRestProps(
       trackedProps.set(key, entry);
       targetRecord[key] = value;
     } else if (!Object.is(targetRecord[key], value)) {
-      targetRecord[key] = value;
+      // URL-reflected properties (e.g. link.href, img.src) resolve relative URLs on read;
+      // skip re-assigning when the raw HTML attribute already matches to avoid reloads/mutations.
+      const isUnchangedUrlAttr = URL_REFLECTED_PROPS.has(key) &&
+        typeof value === 'string' &&
+        typeof target.getAttribute === 'function' &&
+        target.getAttribute(entry.attrName) === value;
+      if (!isUnchangedUrlAttr) {
+        targetRecord[key] = value;
+      }
     }
 
     if (
@@ -297,6 +321,14 @@ export function applyCustomProps(
   state: PropsState,
   eventManager: PropEventManager,
 ): boolean {
+  // Fast path for elements with no custom signal-backed props (e.g., all built-ins)
+  let hasCustomProps = false;
+  for (const _ in state.customProps) {
+    hasCustomProps = true;
+    break;
+  }
+  if (!hasCustomProps) return false;
+
   let changed = false;
 
   batch(() => {
@@ -384,12 +416,18 @@ export function applyRef(
  */
 export function applyDirectContent(target: HTMLElementLike, props: Props): boolean {
   if ('innerHTML' in props && props.innerHTML !== undefined) {
-    target.innerHTML = String(props.innerHTML);
+    const nextHtml = String(props.innerHTML);
+    if (target.innerHTML !== nextHtml) {
+      target.innerHTML = nextHtml;
+    }
     return true;
   }
 
   if ('textContent' in props && props.textContent !== undefined) {
-    target.textContent = String(props.textContent);
+    const nextText = String(props.textContent);
+    if (!hasExactTextContent(target, nextText)) {
+      target.textContent = nextText;
+    }
     return true;
   }
 

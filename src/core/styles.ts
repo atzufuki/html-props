@@ -25,11 +25,18 @@ export function applyStyle(
 
   const trackedKeys = state.appliedKeys;
 
+  // Fast path: nothing applied before and nothing to apply now
+  if (style === undefined && defaultStyle === undefined && trackedKeys.size === 0 && !state.appliedString) {
+    return;
+  }
+
   // Handle string style - replaces everything
   if (typeof style === 'string') {
     trackedKeys.clear();
     state.appliedString = true;
-    target.setAttribute('style', style);
+    if (target.getAttribute('style') !== style) {
+      target.setAttribute('style', style);
+    }
     return;
   }
 
@@ -43,7 +50,9 @@ export function applyStyle(
   if (style === undefined && typeof defaultStyle === 'string') {
     trackedKeys.clear();
     state.appliedString = true;
-    target.setAttribute('style', defaultStyle);
+    if (target.getAttribute('style') !== defaultStyle) {
+      target.setAttribute('style', defaultStyle);
+    }
     return;
   }
 
@@ -54,17 +63,21 @@ export function applyStyle(
   };
 
   const newKeys = new Set<string>(Object.keys(mergedStyle));
+  const styleRecord = target.style as unknown as Record<string, string>;
 
   // Clear style properties that were previously applied but are not in the new merged style
   for (const key of trackedKeys) {
-    if (!newKeys.has(key)) {
-      (target.style as unknown as Record<string, string>)[key] = '';
+    if (!newKeys.has(key) && styleRecord[key] !== '') {
+      styleRecord[key] = '';
     }
   }
 
-  // Apply merged style properties
-  if (Object.keys(mergedStyle).length > 0) {
-    Object.assign(target.style, mergedStyle);
+  // Apply merged style properties only when value changed to avoid redundant style mutations
+  for (const key of newKeys) {
+    const value = mergedStyle[key]!;
+    if (styleRecord[key] !== value) {
+      styleRecord[key] = value;
+    }
   }
 
   // Update tracked keys
