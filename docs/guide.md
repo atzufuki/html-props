@@ -119,15 +119,72 @@ class MyElement extends HTMLPropsMixin(HTMLElement, {
 
 ### Native Properties
 
-You can provide default values for native DOM properties directly. These are applied to the instance on construction and
-are **not** reactive (no signals created).
+You can provide default values for native DOM properties directly. These are **not** reactive (no signals created). In
+accordance with the WHATWG HTML Custom Elements specification (§4.13.2, which forbids custom element constructors from
+mutating attributes or children), native DOM defaults and constructor-passed DOM props (`style`, `dataset`, inline `on*`
+handlers, and standard attributes/properties) are applied on first connection in `connectedCallback()`, not inside
+`constructor()`. Signal-backed `prop()` values are initialized in `constructor()`.
 
 ```typescript
 class MyElement extends HTMLPropsMixin(HTMLElement, {
   tabIndex: 0,
   role: 'button',
-  style: { color: 'red' }, // Merged with existing styles
+  style: { color: 'red' }, // Merged with existing styles on first connect
 }) {}
+```
+
+## Shadow DOM
+
+Components render into Light DOM by default. To opt into Shadow DOM, use either standard `this.attachShadow()` or the
+declarative `static shadowRootOptions` class field. `HTMLPropsMixin` automatically renders and reconciles into the
+attached `ShadowRoot` — including for `mode: 'closed'` roots where `this.shadowRoot` is `null`.
+
+### Declarative `static shadowRootOptions`
+
+Declare `static shadowRootOptions` with any standard `ShadowRootInit` options to attach a shadow root automatically on
+construction:
+
+```typescript
+import { HTMLPropsMixin, prop } from '@html-props/core';
+import { Div } from '@html-props/built-ins';
+
+class ShadowCard extends HTMLPropsMixin(HTMLElement, {
+  title: prop('Card'),
+}) {
+  static shadowRootOptions: ShadowRootInit = { mode: 'open' };
+
+  render() {
+    return new Div({ textContent: this.title });
+  }
+}
+
+ShadowCard.define('shadow-card');
+```
+
+### Standard `this.attachShadow()`
+
+You can also call the native `this.attachShadow()` method in your `constructor()` (or on a base class). Calling
+`this.attachShadow({ mode: 'closed' })` keeps `element.shadowRoot` as `null` externally while `HTMLPropsMixin`
+internally tracks the returned `ShadowRoot` for rendering and reconciliation:
+
+```typescript
+import { HTMLPropsMixin, prop } from '@html-props/core';
+import { Div } from '@html-props/built-ins';
+
+class ClosedShadowCard extends HTMLPropsMixin(HTMLElement, {
+  title: prop('Secret'),
+}) {
+  constructor(props?: { title?: string }) {
+    super(props);
+    this.attachShadow({ mode: 'closed' });
+  }
+
+  render() {
+    return new Div({ textContent: this.title });
+  }
+}
+
+ClosedShadowCard.define('closed-shadow-card');
 ```
 
 ## Lifecycle Hooks

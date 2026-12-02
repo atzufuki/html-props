@@ -8,14 +8,14 @@ and supported across the `v1.x` lifecycle.
 All 6 publishable packages share a single synchronized version declared in the root [`deno.json`](deno.json) and kept in
 sync via `deno task version:sync` ([`scripts/sync-versions.ts`](scripts/sync-versions.ts)).
 
-| Layer | Package                 | Path            | Internal `@html-props/*` Dependencies                              |
-| ----- | ----------------------- | --------------- | ------------------------------------------------------------------ |
-| 0     | `@html-props/signals`   | `src/signals`   | None                                                               |
-| 0     | `@html-props/jsx`       | `src/jsx`       | None                                                               |
-| 1     | `@html-props/core`      | `src/core`      | `@html-props/signals`                                              |
-| 2     | `@html-props/built-ins` | `src/built-ins` | `@html-props/core`                                                 |
-| 2     | `@html-props/create`    | `src/create`    | None at CLI runtime (scaffolds `src/create/template/deno.json`)    |
-| 3     | `@html-props/layout`    | `src/layout`    | `@html-props/core`, `@html-props/built-ins`, `@html-props/signals` |
+| Layer | Package                 | Path            | Internal `@html-props/*` Dependencies                           |
+| ----- | ----------------------- | --------------- | --------------------------------------------------------------- |
+| 0     | `@html-props/signals`   | `src/signals`   | None                                                            |
+| 0     | `@html-props/jsx`       | `src/jsx`       | None                                                            |
+| 1     | `@html-props/core`      | `src/core`      | `@html-props/signals`                                           |
+| 2     | `@html-props/built-ins` | `src/built-ins` | `@html-props/core`                                              |
+| 2     | `@html-props/layout`    | `src/layout`    | `@html-props/core`, `@html-props/signals`                       |
+| 2     | `@html-props/create`    | `src/create`    | None at CLI runtime (scaffolds `src/create/template/deno.json`) |
 
 Non-published workspace/template manifests also kept synchronized by `deno task version:sync`:
 
@@ -76,7 +76,7 @@ This repository uses Git Flow with two long-lived branches:
      verifies synchronized versions (`deno task version:sync --check`), and runs fmt, lint, typecheck, Playwright tests,
      and all-6-package `deno publish --dry-run`.
    - **`publish` job:** Pauses for manual approval on the `jsr-production` GitHub Environment, then publishes all 6
-     packages via JSR OIDC (`id-token: write`) in topological order (Layer 0 → Layer 1 → Layer 2 → Layer 3), polling
+     packages via JSR OIDC (`id-token: write`) in topological order (Layer 0 → Layer 1 → Layer 2), polling
      `https://jsr.io/@html-props/<pkg>/meta.json` between layers so dependent packages always resolve newly published
      upstream versions. Re-running the job after a partial failure skips already-published packages safely.
    - **`sync-develop` job:** Automatically back-merges `main` into `develop`. If direct push to `develop` is blocked by
@@ -87,11 +87,16 @@ This repository uses Git Flow with two long-lived branches:
 After **Publish** completes, verify the published packages from a clean temporary directory:
 
 ```bash
-# Verify CLI scaffolding from JSR
+# 1. Verify CLI scaffolding from JSR
 deno run --reload -A jsr:@html-props/create@<version> smoke-app
+cd smoke-app
 
-# Verify core, signals, built-ins, layout, and jsx resolution
-deno eval "import '@html-props/signals'; import '@html-props/core'; import '@html-props/built-ins'; import '@html-props/layout'; import '@html-props/jsx/jsx-runtime'; console.log('OK')"
+# 2. Verify CLI-safe packages at runtime in Deno
+deno eval --reload "import '@html-props/signals'; import '@html-props/core'; import 'jsr:@html-props/jsx@<version>/jsx-runtime'; console.log('OK')"
+
+# 3. Verify browser packages via typecheck (DOM globals are not defined in Deno CLI runtime)
+deno check --reload src/main.ts
+deno check --reload jsr:@html-props/built-ins@<version> jsr:@html-props/layout@<version>
 ```
 
 ## 4. One-Time GitHub & JSR Repository Setup

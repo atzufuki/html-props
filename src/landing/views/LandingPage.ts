@@ -184,7 +184,7 @@ CounterApp.define('counter-app');`,
                 crossAxisAlignment: 'center',
                 gap: '1rem',
                 content: [
-                  new InstallBox({ command: 'deno run jsr:@html-props/create@^1.0.0-beta my-app' }),
+                  new InstallBox({ command: 'deno run -A jsr:@html-props/create@^1.0.0-beta my-app' }),
                   new Typography({
                     variant: 'bodyMedium',
                     text: 'or',

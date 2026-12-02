@@ -6,6 +6,11 @@
     "./jsx-runtime": "./jsx-runtime.ts",
     "./jsx-dev-runtime": "./jsx-runtime.ts"
   },
+  "publish": {
+    "exclude": [
+      "tests"
+    ]
+  },
   "imports": {
     "@html-props/jsx/jsx-runtime": "./jsx-runtime.ts",
     "@html-props/jsx/jsx-dev-runtime": "./jsx-runtime.ts"
