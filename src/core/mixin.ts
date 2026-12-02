@@ -132,8 +132,11 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
         // Call mountedCallback in microtask to ensure full DOM tree is ready.
         // This allows parent components to finish their forceUpdate/render cycle
         // before children try to update parent props.
+        const mountId = this[PROPS_CONTROLLER].nextMountId();
         queueMicrotask(() => {
-          (this as any).mountedCallback();
+          if (this.isConnected && this[PROPS_CONTROLLER].isCurrentMount(mountId)) {
+            (this as any).mountedCallback();
+          }
         });
       }
     }
