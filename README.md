@@ -1,8 +1,8 @@
 # Introduction
 
-`@html-props/core` is a lightweight, zero-dependency library that brings a type-safe props API and declarative rendering
-to native Custom Elements. It bridges the gap between plain HTML attributes and the rich data requirements of modern
-applications.
+`@html-props/core` is a lightweight library with zero third-party dependencies that brings a type-safe props API and
+declarative rendering to native Custom Elements. It bridges the gap between plain HTML attributes and the rich data
+requirements of modern applications.
 
 ## Why HTML Props?
 
@@ -13,7 +13,8 @@ providing:
 - **Declarative Layouts**: Build your UI with a clean, nested, and fully typed API. No more imperative spaghetti.
 - **Efficient Reconciliation**: Smart DOM diffing preserves focus, scroll position, and animations during updates.
 - **Native Standards**: Relies on Custom Element standards. No opinionated patterns or paradigms.
-- **Zero Dependencies**: No framework lock-in. Just a simple mixin for your native HTMLElement classes.
+- **Zero Third-Party Dependencies**: No framework lock-in or external runtime dependencies (`@html-props/core` depends
+  only on `@html-props/signals`). Just a simple mixin for your native HTMLElement classes.
 
 It's the missing piece of Custom Elements. HTML Props brings declarativeness with rich data types and type safety to
 native components.
@@ -24,7 +25,7 @@ The `HTMLPropsMixin` adds a props API to any standard-compliant web component. W
 elements, writing your own custom elements from scratch, or using components made with other libraries, you can use
 `HTMLPropsMixin` to get a declarative props API.
 
-See the [Guide](guide.md) for examples of wrapping native and third-party components.
+See the [Guide](docs/guide.md) for examples of wrapping native and third-party components.
 
 ## Wrapping Components
 
@@ -124,13 +125,13 @@ You can install `@html-props/core` via JSR or import it directly from a CDN.
 ## Using Deno
 
 ```bash
-deno add @html-props/core@^1.0.0-beta
+deno add @html-props/core@^1.0.0
 ```
 
 ## Using npm
 
 ```bash
-npx jsr add @html-props/core@^1.0.0-beta
+npx jsr add @html-props/core@^1.0.0
 ```
 
 ## CDN (ES Modules)
@@ -151,7 +152,7 @@ development environment with Deno, HMR (Hot Module Replacement), and a basic pro
 To create a new project, run the following command in your terminal:
 
 ```bash
-deno run -A jsr:@html-props/create@^1.0.0-beta <project-name>
+deno run -A jsr:@html-props/create@^1.0.0 <project-name>
 ```
 
 Replace `<project-name>` with the desired name for your project directory.
@@ -159,7 +160,7 @@ Replace `<project-name>` with the desired name for your project directory.
 ### Example
 
 ```bash
-deno run -A jsr:@html-props/create@^1.0.0-beta my-awesome-app
+deno run -A jsr:@html-props/create@^1.0.0 my-awesome-app
 cd my-awesome-app
 deno task dev
 ```
@@ -175,6 +176,7 @@ For full documentation, visit [html-props.dev](https://html-props.dev) or check 
 - [**Built-in Elements**](docs/built-ins.md): Type-safe HTML element wrappers.
 - [**JSX Support**](docs/jsx.md): Using JSX with html-props.
 - [**Create App**](docs/create.md): CLI tool documentation.
+- [**Migration Guide**](docs/migration.md): Upgrading from v0.x and v1 betas to v1.0.
 
 ## Browser Support (v1 Support Contract)
 
