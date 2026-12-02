@@ -97,10 +97,23 @@ class MyElement extends HTMLPropsMixin(HTMLElement, {
 
   // 3. Full Configuration
   myProp: prop('val', {
-    attribute: true, // Reflect to attribute (kebab-case)
-    // or attribute: 'my-attr' for custom name
-    event: 'my-prop-change', // Dispatch event on change
+    attribute: true, // Reflect to lowercase attribute name ('myprop')
+    // or attribute: 'my-attr' for a custom attribute name
+    event: 'my-prop-change', // Dispatch CustomEvent on change
   }),
+}) {}
+```
+
+### Attribute Reflection
+
+Setting `attribute: true` reflects a prop using the standard HTML/Lit lowercase attribute convention
+(`key.toLowerCase()`, e.g., `myProp` -> `myprop`, `tabIndex` -> `tabindex`). To reflect to a kebab-case or otherwise
+custom attribute name, pass a string instead:
+
+```typescript
+class MyElement extends HTMLPropsMixin(HTMLElement, {
+  isActive: prop(false, { attribute: true }), // Reflects to "isactive"
+  userName: prop('', { attribute: 'user-name' }), // Reflects to "user-name"
 }) {}
 ```
 

@@ -1,4 +1,7 @@
-import { HTML_PROPS_MIXIN, PROPS_CONTROLLER, PropsController } from './controller.ts';
+import { getObservedAttributes } from './attributes.ts';
+import { PropsController } from './controller.ts';
+import { HTML_PROPS_MIXIN, PROPS_CONTROLLER } from './internal.ts';
+import { isPropConfig, PROP_BRAND } from './prop.ts';
 import type { RefObject } from './ref.ts';
 import type { Constructor, InferConstructorProps, InferProps, PropsConfig, PropsConfigValidator } from './types.ts';
 
@@ -64,14 +67,8 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
     }
 
     static get observedAttributes() {
-      const propsConfig = (this as any).__propsConfig as PropsConfig;
-      if (!propsConfig) return [];
-      return Object.entries(propsConfig)
-        .filter(([_, cfg]) => cfg.attribute)
-        .map(([key, cfg]) => {
-          if (typeof cfg.attribute === 'string') return cfg.attribute;
-          return key.toLowerCase();
-        });
+      const propsConfig = (this as any).__propsConfig as PropsConfig | undefined;
+      return getObservedAttributes(propsConfig);
     }
 
     constructor(...args: any[]) {
@@ -91,10 +88,7 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
       const shadowPropConfig = propsConfig.shadow;
       let defaultShadow: any = undefined;
       if (shadowPropConfig !== undefined) {
-        if (
-          shadowPropConfig && typeof shadowPropConfig === 'object' &&
-          ('default' in shadowPropConfig || 'type' in shadowPropConfig || 'attribute' in shadowPropConfig)
-        ) {
+        if (isPropConfig(shadowPropConfig)) {
           defaultShadow = shadowPropConfig.default;
         } else {
           defaultShadow = shadowPropConfig;
@@ -211,21 +205,12 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
     // treat it as overriding just the default, not the entire config
     for (const [key, value] of Object.entries(config)) {
       const parentValue = parentConfig[key];
-      const isParentPropConfig = parentValue &&
-        typeof parentValue === 'object' && (
-          typeof parentValue.type === 'function' ||
-          'default' in parentValue ||
-          'attribute' in parentValue
-        );
-      const isChildPropConfig = value && typeof value === 'object' && (
-        typeof (value as any).type === 'function' ||
-        'default' in (value as any) ||
-        'attribute' in (value as any)
-      );
+      const isParentPropConfig = isPropConfig(parentValue);
+      const isChildPropConfig = isPropConfig(value);
 
       if (isParentPropConfig && !isChildPropConfig) {
-        // Child provides a plain value -> override just the default
-        mergedConfig[key] = { ...parentValue, default: value };
+        // Child provides a plain value -> override just the default, preserving brand & options
+        mergedConfig[key] = { ...parentValue, [PROP_BRAND]: true, default: value };
       } else {
         // Child provides a full PropConfig or parent doesn't have one
         mergedConfig[key] = value;
