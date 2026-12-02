@@ -1136,8 +1136,8 @@ Deno.test({
         code: `
           class ShadowNullRender extends HTMLPropsMixin(HTMLElement, {
             show: prop(true),
-            shadow: true,
           }) {
+            static shadowRootOptions: ShadowRootInit = { mode: 'open' };
             render() {
               return this.show ? new Div({ textContent: 'Shadow Content' }) : null;
             }

@@ -68,6 +68,10 @@ export class PropsController implements ManagedController, FlushableController {
     return this.shadowRoot;
   }
 
+  setShadowRoot(shadowRoot: ShadowRoot): void {
+    this.shadowRoot = shadowRoot;
+  }
+
   getRenderTarget(): HTMLElementLike {
     return (this.shadowRoot ?? this.host.shadowRoot ?? this.host) as unknown as HTMLElementLike;
   }
