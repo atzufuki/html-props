@@ -1,8 +1,8 @@
 # Introduction
 
-`@html-props/core` is a lightweight, zero-dependency library that brings a type-safe props API and declarative rendering
-to native Custom Elements. It bridges the gap between plain HTML attributes and the rich data requirements of modern
-applications.
+`@html-props/core` is a lightweight library with zero third-party dependencies that brings a type-safe props API and
+declarative rendering to native Custom Elements. It bridges the gap between plain HTML attributes and the rich data
+requirements of modern applications.
 
 ## Why HTML Props?
 
@@ -12,7 +12,8 @@ providing:
 - **Type-Safe Props**: Create components which can take in objects, arrays, functions and even elements as props.
 - **Declarative Layouts**: Build your UI with a clean, nested, and fully typed API. No more imperative spaghetti.
 - **Native Standards**: Relies on Custom Element standards. No opinionated patterns or paradigms.
-- **Zero Dependencies**: No framework lock-in. Just a simple mixin for your native HTMLElement classes.
+- **Zero Third-Party Dependencies**: No framework lock-in or external runtime dependencies (`@html-props/core` depends
+  only on `@html-props/signals`). Just a simple mixin for your native HTMLElement classes.
 
 It's the missing piece of Custom Elements. HTML Props brings declarativeness with rich data types and type safety to
 native components.
@@ -32,13 +33,13 @@ You can install `@html-props/core` via JSR or import it directly from a CDN.
 ## Using Deno
 
 ```bash
-deno add @html-props/core@^1.0.0-beta
+deno add @html-props/core@^1.0.0
 ```
 
 ## Using npm
 
 ```bash
-npx jsr add @html-props/core@^1.0.0-beta
+npx jsr add @html-props/core@^1.0.0
 ```
 
 ## CDN (ES Modules)

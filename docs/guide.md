@@ -133,6 +133,37 @@ class MyElement extends HTMLPropsMixin(HTMLElement, {
 }) {}
 ```
 
+### Inline Styles & CSS Custom Properties
+
+The `style` prop accepts a `StyleProp` (`CSSStyleObject | string`), where `CSSStyleObject` extends
+`Partial<CSSStyleDeclaration>` with typed CSS custom properties (`--*`):
+
+```typescript
+import { HTMLPropsMixin, prop } from '@html-props/core';
+import { Div } from '@html-props/built-ins';
+
+class ThemedCard extends HTMLPropsMixin(HTMLElement, {
+  accent: prop('#a78bfa'),
+}) {
+  render() {
+    return new Div({
+      textContent: 'Themed card',
+      style: {
+        '--card-accent': this.accent,
+        border: '1px solid var(--card-accent)',
+        color: 'var(--card-accent)',
+        padding: '1rem',
+      },
+    });
+  }
+}
+
+ThemedCard.define('themed-card');
+```
+
+CSS custom properties are applied via `element.style.setProperty()` and cleanly removed via
+`element.style.removeProperty()` if omitted on a subsequent render or set to `''`.
+
 ## Shadow DOM
 
 Components render into Light DOM by default. To opt into Shadow DOM, use either standard `this.attachShadow()` or the
@@ -189,17 +220,19 @@ ClosedShadowCard.define('closed-shadow-card');
 
 ## Lifecycle Hooks
 
-Since HTML Props components are standard Web Components, you can use the standard lifecycle callbacks.
+Since HTML Props components are standard Web Components, you can use the standard `connectedCallback()` and
+`disconnectedCallback()` methods, or the higher-level `mountedCallback()` and `unmountedCallback()` hooks provided by
+`HTMLPropsMixin`.
 
 ### connectedCallback()
 
-Called when the component is connected to the DOM. This is a good place to fetch data or set up subscriptions. Always
-call `super.connectedCallback()`.
+Called synchronously when the component is connected to the DOM. Always call `super.connectedCallback()` first so
+`HTMLPropsMixin` applies deferred props, attaches refs, and runs the initial render.
 
 ### disconnectedCallback()
 
-Called when the component is disconnected from the DOM. Use this to clean up timers or subscriptions. Always call
-`super.disconnectedCallback()`.
+Called synchronously when the component is disconnected from the DOM. Always call `super.disconnectedCallback()` so
+`HTMLPropsMixin` disposes reactive effects, cancels pending updates, clears refs, and disconnects event listeners.
 
 ```typescript
 import { HTMLPropsMixin } from '@html-props/core';
@@ -213,7 +246,7 @@ class Timer extends HTMLPropsMixin(HTMLElement) {
 
   connectedCallback() {
     super.connectedCallback();
-    console.log('Timer mounted');
+    console.log('Timer connected');
     this.intervalId = setInterval(() => {
       this.count.update((c) => c + 1);
     }, 1000);
@@ -221,7 +254,7 @@ class Timer extends HTMLPropsMixin(HTMLElement) {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    console.log('Timer unmounted');
+    console.log('Timer disconnected');
     clearInterval(this.intervalId);
   }
 
@@ -229,6 +262,58 @@ class Timer extends HTMLPropsMixin(HTMLElement) {
     return new Div({ textContent: `Seconds: ${this.count()}` });
   }
 }
+```
+
+### mountedCallback()
+
+An optional hook scheduled via `queueMicrotask()` after `connectedCallback()` finishes applying initial props, attaching
+refs, and running the initial render. Because it runs in a microtask after the synchronous mount completes:
+
+- The full rendered DOM subtree (including child components and parent render passes) is ready for layout measurement,
+  focusing child refs, or triggering async data fetches.
+- Updating parent props from a child's `mountedCallback()` will not collide with the parent's initial render cycle.
+- If the element is disconnected before the microtask runs, `mountedCallback()` is skipped automatically.
+- You do **not** need to call `super.mountedCallback()`.
+
+### unmountedCallback()
+
+An optional hook called synchronously during `disconnectedCallback()` after `HTMLPropsMixin` has torn down reactive
+effects, scheduled updates, refs, and event listeners. It pairs with `mountedCallback()` so you can handle mount/unmount
+logic cleanly without overriding `connectedCallback()` or `disconnectedCallback()`.
+
+```typescript
+import { HTMLPropsMixin, ref } from '@html-props/core';
+import { Input } from '@html-props/built-ins';
+
+class AutoFocusInput extends HTMLPropsMixin(HTMLElement) {
+  private inputRef = ref<HTMLInputElement>();
+  private abortController: AbortController | null = null;
+
+  mountedCallback() {
+    // Runs in a microtask after initial DOM mount completes
+    this.inputRef.current?.focus();
+    this.abortController = new AbortController();
+    window.addEventListener('resize', this.handleResize, {
+      signal: this.abortController.signal,
+    });
+  }
+
+  unmountedCallback() {
+    // Runs synchronously when disconnected from the DOM
+    this.abortController?.abort();
+    this.abortController = null;
+  }
+
+  private handleResize = () => {
+    // Handle window resize
+  };
+
+  render() {
+    return new Input({ ref: this.inputRef, placeholder: 'Type here...' });
+  }
+}
+
+AutoFocusInput.define('auto-focus-input');
 ```
 
 ## Custom Rendering

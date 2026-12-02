@@ -8,7 +8,7 @@ A reactive props & state layer for native Custom Elements powered by signals.
 - **Type Inference**: Automatically infers prop types for class and constructor.
 - **Automatic Reactivity**: Props map to signals and trigger updates.
 - **Attribute Reflection**: Sync props to attributes automatically.
-- **Zero Dependencies**: Lightweight and standard-compliant.
+- **Zero Third-Party Dependencies**: Lightweight and standard-compliant (depends only on `@html-props/signals`).
 
 ## Usage
 
@@ -28,8 +28,9 @@ customElements.define('my-element', MyElement);
 
 ## Custom Rendering
 
-By default, the mixin re-renders the entire component content when props change. You can override this behavior for
-fine-grained updates using the `update()` method.
+By default, the mixin reconciles the previous and new `render()` output in place when props change, preserving focus,
+scroll position, and DOM state. You can override this behavior for fine-grained manual updates using the `update()`
+method.
 
 ```typescript
 class MyElement extends HTMLPropsMixin(HTMLElement, {
@@ -46,9 +47,9 @@ class MyElement extends HTMLPropsMixin(HTMLElement, {
     const newContent = this.render();
 
     // Example: Manual DOM update
-    this.firstChild.textContent = newContent.textContent;
+    this.firstChild!.textContent = newContent.textContent;
 
-    // Or fallback to default behavior if needed
+    // Or fallback to default reconciliation behavior if needed
     // this.defaultUpdate();
   }
 }

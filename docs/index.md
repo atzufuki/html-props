@@ -6,3 +6,4 @@
 - [Layout System](layout.md)
 - [Built-in Elements](built-ins.md)
 - [JSX Support](jsx.md)
+- [Migration Guide](migration.md)
