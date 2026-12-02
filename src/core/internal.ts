@@ -57,6 +57,8 @@ export interface ManagedController {
   props: Props;
   currentRender: Node | Node[] | null;
   propsState: PropsState;
+  propsApplied: boolean;
+  getRenderTarget(): HTMLElementLike;
   applyProps(target: HTMLElementLike, props?: Props): void;
   applyRef(target: HTMLElementLike, ref: Props['ref']): void;
   applyCustomProps(props: Props): boolean;
@@ -67,6 +69,7 @@ export interface ManagedNode {
   [PROPS_CONTROLLER]?: ManagedController;
   nodeType: number;
   nodeValue: string | null;
+  isConnected?: boolean;
   dataset?: DOMStringMap;
   id?: string;
   localName?: string;

@@ -37,6 +37,7 @@ export class PropsController implements ManagedController, FlushableController {
   private renderDispose: (() => void) | null = null;
   private ref: Props['ref'] | null = null;
   private host: HTMLElementLike;
+  private shadowRoot: ShadowRoot | null = null;
   private eventManager: PropEventManager;
   private updateScheduled = false;
   private isRendering = false;
@@ -46,24 +47,41 @@ export class PropsController implements ManagedController, FlushableController {
   props: Props = {};
   currentRender: Node | Node[] | null = null;
   propsState: PropsState;
+  propsApplied = false;
 
   constructor(
     host: HTMLElementLike,
     propsConfig: PropsConfig = {},
     props: Props = {},
+    shadowRoot: ShadowRoot | null = null,
   ) {
     this.host = host;
     this.props = props;
+    this.shadowRoot = shadowRoot;
     this.propsState = createPropsState(propsConfig);
     this.eventManager = new PropEventManager(host);
 
     setupProps(host, this.propsState, props, this.eventManager);
-    this.applyProps(host, props);
+  }
+
+  getShadowRoot(): ShadowRoot | null {
+    return this.shadowRoot;
+  }
+
+  getRenderTarget(): HTMLElementLike {
+    return (this.shadowRoot ?? this.host.shadowRoot ?? this.host) as unknown as HTMLElementLike;
+  }
+
+  applyInitialProps(target: HTMLElementLike = this.host): void {
+    if (this.propsApplied) return;
+    this.propsApplied = true;
+    this.applyProps(target, this.props);
   }
 
   applyProps(target: HTMLElementLike, props: Props = this.props): void {
     const targetController = (target as unknown as ManagedNode)[PROPS_CONTROLLER] ?? this;
     applyAllProps(target, props, targetController.propsState);
+    targetController.propsApplied = true;
   }
 
   applyRef(target: HTMLElementLike, ref: Props['ref']): void {
@@ -77,7 +95,7 @@ export class PropsController implements ManagedController, FlushableController {
   /**
    * Apply content to target element from `render()` or Light DOM props.
    */
-  applyContent(target: HTMLElementLike = this.host): void {
+  applyContent(target: HTMLElementLike = this.getRenderTarget()): void {
     const hostWithRender = this.host as HTMLElementLike & {
       render?(): Node | Node[] | null | undefined;
     };
@@ -108,7 +126,7 @@ export class PropsController implements ManagedController, FlushableController {
   }
 
   private applyFullRender(): void {
-    const target = (this.host.shadowRoot ?? this.host) as HTMLElementLike;
+    const target = this.getRenderTarget();
     this.applyContent(target);
   }
 
@@ -198,7 +216,7 @@ export class PropsController implements ManagedController, FlushableController {
     };
     if (!hostWithRender.render) return;
 
-    const target = (this.host.shadowRoot ?? this.host) as HTMLElementLike;
+    const target = this.getRenderTarget();
     const nextRender = hostWithRender.render();
 
     if (isTemplateResult(nextRender)) return;
