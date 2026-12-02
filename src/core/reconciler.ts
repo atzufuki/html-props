@@ -1,17 +1,52 @@
 import {
   ELEMENT_NODE,
   hasExactTextContent,
+  INTRINSIC_PROPS,
   type ManagedNode,
   type Props,
   PROPS_CONTROLLER,
   TEXT_NODE,
 } from './internal.ts';
 import { morphNode } from './morph.ts';
+import { clearRef } from './props.ts';
 import type { HTMLElementLike } from './types.ts';
 
 interface IndexBucket {
   indices: number[];
   cursor: number;
+}
+
+const constructorIds = new WeakMap<Function, number>();
+let nextConstructorId = 1;
+
+function getConstructorId(ctor: unknown): number {
+  if (typeof ctor !== 'function') return 0;
+  let id = constructorIds.get(ctor);
+  if (id === undefined) {
+    id = nextConstructorId++;
+    constructorIds.set(ctor, id);
+  }
+  return id;
+}
+
+function clearIntrinsicRefsInSubtree(node: ManagedNode | undefined): void {
+  if (!node || node.nodeType !== ELEMENT_NODE) return;
+
+  const meta = node[INTRINSIC_PROPS];
+  if (meta?.ref) {
+    clearRef(meta.ref, node as unknown as HTMLElementLike);
+    meta.ref = null;
+  }
+
+  const children = node.childNodes;
+  if (children && children.length > 0) {
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i] as unknown as ManagedNode;
+      if (child && child.nodeType === ELEMENT_NODE) {
+        clearIntrinsicRefsInSubtree(child);
+      }
+    }
+  }
 }
 
 const VALID_INPUT_TYPES = new Set([
@@ -203,6 +238,8 @@ function isStaticManagedNodeEqual(
 ): boolean {
   if (!isStaticElement(from) || from.localName !== to.localName) return false;
   if (from.constructor !== to.constructor) return false;
+  if (from.namespaceURI !== to.namespaceURI) return false;
+  if (from[INTRINSIC_PROPS] || to[INTRINSIC_PROPS]) return false;
 
   const fromController = from[PROPS_CONTROLLER];
   const toController = to[PROPS_CONTROLLER];
@@ -382,10 +419,13 @@ function getPhase4BucketKey(node: ManagedNode | null): string | null {
   if (!node) return null;
   if (node.nodeType === TEXT_NODE) return '#text';
   if (node.nodeType === ELEMENT_NODE && node.localName) {
+    const ctorId = getConstructorId(node.constructor);
+    const managed = node[PROPS_CONTROLLER] ? (node[INTRINSIC_PROPS] ? 2 : 1) : 0;
+    const ns = node.namespaceURI ?? '';
     if (node.localName === 'input') {
-      return `input:${getInputType(node)}`;
+      return `input:${ctorId}:${managed}:${ns}:${getInputType(node)}`;
     }
-    return `el:${node.localName}`;
+    return `el:${ctorId}:${managed}:${ns}:${node.localName}`;
   }
   return null;
 }
@@ -420,21 +460,36 @@ export function matchNodes(
     return 'same';
   }
 
-  // Element nodes - check tag name
+  // Element nodes - check tag name, constructor, namespace, and management compatibility
   if (from.nodeType === ELEMENT_NODE) {
     if (from.localName !== to.localName) return 'none';
+    if (from.constructor !== to.constructor) return 'none';
+    if (from.namespaceURI !== to.namespaceURI) return 'none';
+
+    const fromController = from[PROPS_CONTROLLER];
+    const toController = to[PROPS_CONTROLLER];
+    if (Boolean(fromController) !== Boolean(toController)) return 'none';
+    if (fromController && Boolean(from[INTRINSIC_PROPS]) !== Boolean(to[INTRINSIC_PROPS])) {
+      return 'none';
+    }
 
     // For inputs, also check type attribute
     if (from.localName === 'input' && getInputType(from) !== getInputType(to)) {
       return 'none';
     }
 
-    // If either has PROPS_CONTROLLER, check static <link>/<style> equality first;
-    // otherwise return 'same' to trigger morphNode so props-based content updates work.
-    if (from[PROPS_CONTROLLER] || to[PROPS_CONTROLLER]) {
+    // If managed by PROPS_CONTROLLER (and not string-tag intrinsic JSX), check static
+    // <link>/<style> equality first; otherwise return 'same' so props-based updates run.
+    if (fromController && !from[INTRINSIC_PROPS]) {
       if (isStaticManagedNodeEqual(from, to, resolvedFromKey, resolvedToKey)) {
         return 'equal';
       }
+      return 'same';
+    }
+
+    // Intrinsic JSX elements carry live JS properties, event handlers, and refs that
+    // isEqualNode() does not inspect; always morph them so closures/refs/form state stay fresh.
+    if (from[INTRINSIC_PROPS] || to[INTRINSIC_PROPS]) {
       return 'same';
     }
 
@@ -509,6 +564,7 @@ export function reconcile(
       const node = fromChildren[i];
       if (node?.parentNode) {
         node.remove?.();
+        clearIntrinsicRefsInSubtree(node);
       }
     }
     return;
@@ -692,8 +748,9 @@ export function reconcile(
           if (!toNode) continue;
 
           const toIsManaged = Boolean(toNode[PROPS_CONTROLLER]);
-          const toIsStaticManaged = toIsManaged && isStaticElement(toNode);
-          if (toIsManaged && !toIsStaticManaged) continue;
+          const toIsIntrinsic = Boolean(toNode[INTRINSIC_PROPS]);
+          const toIsStaticManaged = toIsManaged && !toIsIntrinsic && isStaticElement(toNode);
+          if ((toIsManaged && !toIsStaticManaged) || toIsIntrinsic) continue;
 
           for (const fromIdx of unmatchedFrom) {
             const fromNode = fromChildren[fromIdx];
@@ -708,7 +765,10 @@ export function reconcile(
                 break;
               }
             } else {
-              if (fromNode[PROPS_CONTROLLER]) continue;
+              if (fromNode[PROPS_CONTROLLER] || fromNode[INTRINSIC_PROPS]) continue;
+              if (fromNode.constructor !== toNode.constructor) continue;
+              if (fromNode.namespaceURI !== toNode.namespaceURI) continue;
+              if (fromKeys[fromIdx] && toKeys[toIdx] && fromKeys[fromIdx] !== toKeys[toIdx]) continue;
               if (fromNode.isEqualNode?.(toNode as unknown as Node)) {
                 matches[toIdx] = fromIdx;
                 operations[toIdx] = 'equal';
@@ -799,6 +859,7 @@ export function reconcile(
     const node = fromChildren[fromIdx];
     if (node?.parentNode) {
       node.remove?.();
+      clearIntrinsicRefsInSubtree(node);
     }
   }
 

@@ -817,13 +817,16 @@ Deno.test({
 
           const intrinsicItems = Array.from(app.querySelectorAll('.intrinsic-list li')) as HTMLLIElement[];
           const builtinItems = Array.from(app.querySelectorAll('.builtin-list li')) as HTMLLIElement[];
+          const liveH1 = app.querySelector('h1');
 
           return {
-            headingText: app.querySelector('h1')?.textContent,
+            headingText: liveH1?.textContent,
+            headingRefPointsToLiveH1: app.headingRef.current === liveH1 && liveH1?.isConnected === true,
             intrinsicKeys: intrinsicItems.map((el) => el.dataset.key),
             intrinsicRoles: intrinsicItems.map((el) => el.dataset.role),
             intrinsicIds: intrinsicItems.map((el) => (el as any).__id ?? 'new'),
             intrinsicTexts: intrinsicItems.map((el) => el.querySelector('span')?.textContent),
+            intrinsicInputValues: intrinsicItems.map((el) => (el.querySelector('input') as HTMLInputElement)?.value),
             focusPreserved: document.activeElement === (window as any).originalInput2,
             builtinKeys: builtinItems.map((el) => el.dataset.key),
             builtinRoles: builtinItems.map((el) => el.dataset.role),
@@ -834,15 +837,607 @@ Deno.test({
 
         assertEquals(afterUpdate, {
           headingText: 'Tasks (3)',
+          headingRefPointsToLiveH1: true,
           intrinsicKeys: ['intrinsic-4', 'intrinsic-3', 'intrinsic-2'],
           intrinsicRoles: ['fourth', 'third-updated', 'second'],
           intrinsicIds: ['new', 'intrinsic-3', 'intrinsic-2'],
           intrinsicTexts: ['Delta', 'Gamma Updated', 'Beta'],
+          intrinsicInputValues: ['Delta', 'Gamma Updated', 'Beta'],
           focusPreserved: true,
           builtinKeys: ['builtin-4', 'builtin-3', 'builtin-2'],
           builtinRoles: ['fourth', 'third-updated', 'second'],
           builtinIds: ['new', 'builtin-3', 'builtin-2'],
           builtinTexts: ['Delta', 'Gamma Updated', 'Beta'],
+        });
+      },
+    );
+
+    // --- Issue #73: Intrinsic JSX Reconciliation, <select value>, and <svg> ---
+
+    await t.step(
+      'jsx: reconciling intrinsic elements updates live form properties (value, checked, selected, textarea) without losing identity',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          import { jsx } from "./src/jsx/jsx-runtime.ts";
+
+          class FormApp extends HTMLPropsMixin(HTMLElement, {
+            text: prop('initial'),
+            checked: prop(false),
+            omitChecked: prop(false),
+            note: prop('hello'),
+            optSelected: prop<'a' | 'b'>('b'),
+          }) {
+            render() {
+              return jsx('div', {
+                children: [
+                  jsx('input', { id: 'txt', type: 'text', value: this.text }),
+                  jsx(
+                    'input',
+                    this.omitChecked
+                      ? { id: 'chk', type: 'checkbox' }
+                      : { id: 'chk', type: 'checkbox', checked: this.checked },
+                  ),
+                  jsx('textarea', { id: 'ta', value: this.note }),
+                  jsx('select', {
+                    id: 'opt-sel',
+                    children: [
+                      jsx('option', { value: 'a', selected: this.optSelected === 'a', children: 'A' }),
+                      jsx('option', { value: 'b', selected: this.optSelected === 'b', children: 'B' }),
+                    ],
+                  }),
+                ],
+              });
+            }
+          }
+          FormApp.define('jsx-form-reconcile');
+
+          const el = new FormApp();
+          document.body.appendChild(el);
+          (window as any).formApp = el;
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const el = (window as any).formApp;
+          const txt = el.querySelector('#txt') as HTMLInputElement;
+          const chk = el.querySelector('#chk') as HTMLInputElement;
+          const ta = el.querySelector('#ta') as HTMLTextAreaElement;
+          const optSel = el.querySelector('#opt-sel') as HTMLSelectElement;
+          const optA = optSel.options[0]!;
+          const optB = optSel.options[1]!;
+
+          const initial = {
+            txtValue: txt.value,
+            chkChecked: chk.checked,
+            taValue: ta.value,
+            optSelValue: optSel.value,
+            optBSelected: optB.selected,
+          };
+
+          // Simulate user mutations before controlled updates
+          txt.value = 'user-dirty';
+          chk.checked = true;
+          ta.value = 'dirty-note';
+
+          el.text = 'updated';
+          el.checked = false;
+          el.note = 'next-note';
+          el.optSelected = 'a';
+          await Promise.resolve();
+
+          const afterUpdate1 = {
+            sameNodes: el.querySelector('#txt') === txt &&
+              el.querySelector('#chk') === chk &&
+              el.querySelector('#ta') === ta &&
+              el.querySelector('#opt-sel') === optSel,
+            txtValue: txt.value,
+            chkChecked: chk.checked,
+            taValue: ta.value,
+            optSelValue: optSel.value,
+            optASelected: optA.selected,
+            optBSelected: optB.selected,
+          };
+
+          // Toggle checked to true, then omit checked prop to verify reset
+          el.checked = true;
+          await Promise.resolve();
+          const checkedTrue = chk.checked;
+
+          el.omitChecked = true;
+          el.text = '';
+          await Promise.resolve();
+          const afterReset = {
+            txtValue: txt.value,
+            chkChecked: chk.checked,
+          };
+
+          return { initial, afterUpdate1, checkedTrue, afterReset };
+        });
+
+        assertEquals(result.initial, {
+          txtValue: 'initial',
+          chkChecked: false,
+          taValue: 'hello',
+          optSelValue: 'b',
+          optBSelected: true,
+        });
+        assertEquals(result.afterUpdate1, {
+          sameNodes: true,
+          txtValue: 'updated',
+          chkChecked: false,
+          taValue: 'next-note',
+          optSelValue: 'a',
+          optASelected: true,
+          optBSelected: false,
+        });
+        assertEquals(result.checkedTrue, true);
+        assertEquals(result.afterReset, {
+          txtValue: '',
+          chkChecked: false,
+        });
+      },
+    );
+
+    await t.step(
+      'jsx: reconciling intrinsic elements updates onclick, onClick, and custom on* handlers without stale closures or leaks',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          import { jsx } from "./src/jsx/jsx-runtime.ts";
+
+          const log: string[] = [];
+
+          class EventsApp extends HTMLPropsMixin(HTMLElement, {
+            step: prop(1),
+            enabled: prop(true),
+          }) {
+            render() {
+              const current = this.step;
+              return jsx('div', {
+                children: [
+                  jsx(
+                    'button',
+                    this.enabled
+                      ? {
+                        id: 'lower-btn',
+                        onclick: () => log.push(\`lower:\${current}\`),
+                        children: 'Lower',
+                      }
+                      : { id: 'lower-btn', children: 'Lower' },
+                  ),
+                  jsx(
+                    'button',
+                    this.enabled
+                      ? {
+                        id: 'camel-btn',
+                        onClick: () => log.push(\`camel:\${current}\`),
+                        children: 'Camel',
+                      }
+                      : { id: 'camel-btn', children: 'Camel' },
+                  ),
+                  jsx(
+                    'div',
+                    this.enabled
+                      ? {
+                        id: 'custom-target',
+                        onCustomPing: () => log.push(\`custom:\${current}\`),
+                        children: 'Target',
+                      }
+                      : { id: 'custom-target', children: 'Target' },
+                  ),
+                ],
+              });
+            }
+          }
+          EventsApp.define('jsx-events-reconcile');
+
+          const el = new EventsApp();
+          document.body.appendChild(el);
+          (window as any).eventsApp = el;
+          (window as any).eventLog = log;
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const el = (window as any).eventsApp;
+          const log = (window as any).eventLog as string[];
+          const lowerBtn = el.querySelector('#lower-btn') as HTMLButtonElement;
+          const camelBtn = el.querySelector('#camel-btn') as HTMLButtonElement;
+          const customTarget = el.querySelector('#custom-target') as HTMLDivElement;
+
+          lowerBtn.click();
+          camelBtn.click();
+          customTarget.dispatchEvent(new CustomEvent('customping'));
+          const afterStep1 = [...log];
+
+          // Re-render with step = 2 (DOM attributes and text are identical!)
+          el.step = 2;
+          await Promise.resolve();
+          const sameNodes = el.querySelector('#lower-btn') === lowerBtn &&
+            el.querySelector('#camel-btn') === camelBtn &&
+            el.querySelector('#custom-target') === customTarget;
+
+          lowerBtn.click();
+          camelBtn.click();
+          customTarget.dispatchEvent(new CustomEvent('customping'));
+          const afterStep2 = [...log];
+
+          // Disable handlers -> all omitted handlers must be cleared/removed
+          el.enabled = false;
+          await Promise.resolve();
+          lowerBtn.click();
+          camelBtn.click();
+          customTarget.dispatchEvent(new CustomEvent('customping'));
+          const afterDisable = [...log];
+
+          return { sameNodes, afterStep1, afterStep2, afterDisable };
+        });
+
+        assertEquals(result, {
+          sameNodes: true,
+          afterStep1: ['lower:1', 'camel:1', 'custom:1'],
+          afterStep2: ['lower:1', 'camel:1', 'custom:1', 'lower:2', 'camel:2', 'custom:2'],
+          afterDisable: ['lower:1', 'camel:1', 'custom:1', 'lower:2', 'camel:2', 'custom:2'],
+        });
+      },
+    );
+
+    await t.step(
+      'jsx: reconciling intrinsic elements keeps object and callback refs pointed at live DOM nodes and clears on change/unmount',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          import { jsx } from "./src/jsx/jsx-runtime.ts";
+
+          const refA = ref<HTMLDivElement>();
+          const refB = ref<HTMLDivElement>();
+          let cbALatest: HTMLSpanElement | null = null;
+          let cbBLatest: HTMLSpanElement | null = null;
+          const fnA = (node: HTMLSpanElement | null) => { cbALatest = node; };
+          const fnB = (node: HTMLSpanElement | null) => { cbBLatest = node; };
+
+          class RefApp extends HTMLPropsMixin(HTMLElement, {
+            stage: prop<'a' | 'a-rerender' | 'b' | 'none' | 'unmount'>('a'),
+          }) {
+            render() {
+              if (this.stage === 'unmount') {
+                return null;
+              }
+              const objRef = this.stage === 'a' || this.stage === 'a-rerender'
+                ? refA
+                : this.stage === 'b'
+                ? refB
+                : undefined;
+              const cbRef = this.stage === 'a' || this.stage === 'a-rerender'
+                ? fnA
+                : this.stage === 'b'
+                ? fnB
+                : undefined;
+
+              return jsx('div', {
+                children: [
+                  jsx('div', { id: 'obj-box', ref: objRef, children: 'Static' }),
+                  jsx('span', { id: 'cb-box', ref: cbRef, children: 'Static' }),
+                ],
+              });
+            }
+          }
+          RefApp.define('jsx-ref-reconcile');
+
+          const el = new RefApp();
+          document.body.appendChild(el);
+          (window as any).refApp = el;
+          (window as any).refState = () => ({
+            refA: refA.current,
+            refB: refB.current,
+            cbALatest,
+            cbBLatest,
+          });
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const el = (window as any).refApp;
+          const getState = (window as any).refState;
+          const objBox = el.querySelector('#obj-box');
+          const cbBox = el.querySelector('#cb-box');
+
+          const s0 = getState();
+          const stageA = {
+            refAIsLive: s0.refA === objBox && s0.refA?.isConnected === true,
+            refBIsNull: s0.refB === null,
+            cbAIsLive: s0.cbALatest === cbBox,
+          };
+
+          // Re-render with identical attributes/text and same refs
+          el.stage = 'a-rerender';
+          await Promise.resolve();
+          const s1 = getState();
+          const stageARerender = {
+            sameNodes: el.querySelector('#obj-box') === objBox && el.querySelector('#cb-box') === cbBox,
+            refAIsLive: s1.refA === objBox && s1.refA?.isConnected === true,
+            cbAIsLive: s1.cbALatest === cbBox && s1.cbALatest?.isConnected === true,
+          };
+
+          // Switch refs from A -> B
+          el.stage = 'b';
+          await Promise.resolve();
+          const s2 = getState();
+          const stageB = {
+            refAIsNull: s2.refA === null,
+            refBIsLive: s2.refB === objBox && s2.refB?.isConnected === true,
+            cbAIsNull: s2.cbALatest === null,
+            cbBIsLive: s2.cbBLatest === cbBox && s2.cbBLatest?.isConnected === true,
+          };
+
+          // Remove refs
+          el.stage = 'none';
+          await Promise.resolve();
+          const s3 = getState();
+          const stageNone = {
+            refAIsNull: s3.refA === null,
+            refBIsNull: s3.refB === null,
+            cbBIsNull: s3.cbBLatest === null,
+          };
+
+          // Re-attach refA, then unmount the whole intrinsic subtree
+          el.stage = 'a';
+          await Promise.resolve();
+          const attachedBeforeUnmount = getState().refA === objBox;
+
+          el.stage = 'unmount';
+          await Promise.resolve();
+          const s4 = getState();
+          const afterUnmount = {
+            refAIsNull: s4.refA === null,
+            cbAIsNull: s4.cbALatest === null,
+          };
+
+          return { stageA, stageARerender, stageB, stageNone, attachedBeforeUnmount, afterUnmount };
+        });
+
+        assertEquals(result.stageA, { refAIsLive: true, refBIsNull: true, cbAIsLive: true });
+        assertEquals(result.stageARerender, { sameNodes: true, refAIsLive: true, cbAIsLive: true });
+        assertEquals(result.stageB, { refAIsNull: true, refBIsLive: true, cbAIsNull: true, cbBIsLive: true });
+        assertEquals(result.stageNone, { refAIsNull: true, refBIsNull: true, cbBIsNull: true });
+        assertEquals(result.attachedBeforeUnmount, true);
+        assertEquals(result.afterUnmount, { refAIsNull: true, cbAIsNull: true });
+      },
+    );
+
+    await t.step(
+      'jsx: <select value={v}> selects matching <option> on mount and when dynamically adding/changing options',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          import { jsx } from "./src/jsx/jsx-runtime.ts";
+
+          class SelectApp extends HTMLPropsMixin(HTMLElement, {
+            selected: prop('b'),
+            options: prop<string[]>(['a', 'b']),
+          }) {
+            render() {
+              return jsx('select', {
+                id: 'picker',
+                value: this.selected,
+                children: this.options.map((opt) =>
+                  jsx('option', { value: opt, children: opt.toUpperCase() }, opt)
+                ),
+              });
+            }
+          }
+          SelectApp.define('jsx-select-value-app');
+
+          // Also verify standalone jsx('select', ...)
+          const standalone = jsx('select', {
+            value: 'two',
+            children: [
+              jsx('option', { value: 'one', children: 'One' }),
+              jsx('option', { value: 'two', children: 'Two' }),
+              jsx('option', { value: 'three', children: 'Three' }),
+            ],
+          }) as HTMLSelectElement;
+          document.body.appendChild(standalone);
+
+          const el = new SelectApp();
+          document.body.appendChild(el);
+          (window as any).selectApp = el;
+          (window as any).standaloneSelect = standalone;
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const standalone = (window as any).standaloneSelect as HTMLSelectElement;
+          const el = (window as any).selectApp;
+          const picker = el.querySelector('#picker') as HTMLSelectElement;
+
+          const standaloneInitial = {
+            value: standalone.value,
+            selectedIndex: standalone.selectedIndex,
+          };
+
+          const appInitial = {
+            value: picker.value,
+            selectedIndex: picker.selectedIndex,
+          };
+
+          // Update value to existing option 'a'
+          el.selected = 'a';
+          await Promise.resolve();
+          const afterSelectA = {
+            sameSelect: el.querySelector('#picker') === picker,
+            value: picker.value,
+            selectedIndex: picker.selectedIndex,
+          };
+
+          // Add new option 'c' AND select 'c' in the same render
+          el.options = ['a', 'b', 'c'];
+          el.selected = 'c';
+          await Promise.resolve();
+          const afterAddAndSelectC = {
+            sameSelect: el.querySelector('#picker') === picker,
+            optionCount: picker.options.length,
+            value: picker.value,
+            selectedIndex: picker.selectedIndex,
+          };
+
+          return { standaloneInitial, appInitial, afterSelectA, afterAddAndSelectC };
+        });
+
+        assertEquals(result.standaloneInitial, { value: 'two', selectedIndex: 1 });
+        assertEquals(result.appInitial, { value: 'b', selectedIndex: 1 });
+        assertEquals(result.afterSelectA, { sameSelect: true, value: 'a', selectedIndex: 0 });
+        assertEquals(result.afterAddAndSelectC, {
+          sameSelect: true,
+          optionCount: 3,
+          value: 'c',
+          selectedIndex: 2,
+        });
+      },
+    );
+
+    await t.step(
+      'jsx: <svg> and SVG children render in SVG namespace and reconcile attributes, events, and refs',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          import { jsx } from "./src/jsx/jsx-runtime.ts";
+
+          const SVG_NS = 'http://www.w3.org/2000/svg';
+          const svgRef = ref<SVGSVGElement>();
+          const clickLog: number[] = [];
+
+          class SvgApp extends HTMLPropsMixin(HTMLElement, {
+            radius: prop(8),
+            color: prop('rebeccapurple'),
+            active: prop(false),
+          }) {
+            render() {
+              const r = this.radius;
+              return jsx('svg', {
+                ref: svgRef,
+                className: this.active ? 'icon active' : 'icon',
+                viewBox: '0 0 24 24',
+                width: 24,
+                height: 24,
+                onclick: () => clickLog.push(r),
+                children: [
+                  jsx('defs', {
+                    children: jsx('linearGradient', { id: 'grad-1' }),
+                  }),
+                  jsx('g', {
+                    fill: 'none',
+                    children: [
+                      jsx('circle', { id: 'dot', cx: 12, cy: 12, r: this.radius, fill: this.color }),
+                      jsx('path', { id: 'stroke-path', d: \`M0 0 L\${r} \${r}\`, stroke: this.color }),
+                    ],
+                  }),
+                  jsx('foreignObject', {
+                    width: 24,
+                    height: 24,
+                    children: jsx('div', { id: 'html-inside-svg', children: 'HTML' }),
+                  }),
+                ],
+              });
+            }
+          }
+          SvgApp.define('jsx-svg-app');
+
+          const el = new SvgApp();
+          document.body.appendChild(el);
+          (window as any).svgApp = el;
+          (window as any).svgRef = svgRef;
+          (window as any).svgClickLog = clickLog;
+          (window as any).SVG_NS = SVG_NS;
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const el = (window as any).svgApp;
+          const svgRef = (window as any).svgRef;
+          const clickLog = (window as any).svgClickLog as number[];
+          const SVG_NS = (window as any).SVG_NS as string;
+
+          const svg = el.querySelector('svg') as SVGSVGElement;
+          const g = svg.querySelector('g') as SVGGElement;
+          const circle = svg.querySelector('#dot') as SVGCircleElement;
+          const path = svg.querySelector('#stroke-path') as SVGPathElement;
+          const grad = svg.querySelector('#grad-1') as SVGLinearGradientElement;
+          const htmlDiv = svg.querySelector('#html-inside-svg') as HTMLDivElement;
+
+          svg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+          const initial = {
+            svgInstance: svg instanceof SVGSVGElement,
+            gInstance: g instanceof SVGGElement,
+            circleInstance: circle instanceof SVGCircleElement,
+            pathInstance: path instanceof SVGPathElement,
+            gradInstance: grad instanceof SVGLinearGradientElement,
+            gradTagLocalName: grad.localName,
+            allSvgNs: [svg, g, circle, path, grad].every((n) => n.namespaceURI === SVG_NS),
+            htmlInsideForeignObjectNs: htmlDiv instanceof HTMLDivElement &&
+              htmlDiv.namespaceURI === 'http://www.w3.org/1999/xhtml',
+            svgClass: svg.getAttribute('class'),
+            hasWrongClassNameAttr: svg.hasAttribute('className'),
+            viewBox: svg.getAttribute('viewBox'),
+            circleR: circle.getAttribute('r'),
+            circleFill: circle.getAttribute('fill'),
+            pathD: path.getAttribute('d'),
+            refIsLive: svgRef.current === svg,
+          };
+
+          // Reconcile SVG updates
+          el.radius = 10;
+          el.color = 'crimson';
+          el.active = true;
+          await Promise.resolve();
+
+          svg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+          const updated = {
+            sameSvg: el.querySelector('svg') === svg,
+            sameCircle: svg.querySelector('#dot') === circle,
+            samePath: svg.querySelector('#stroke-path') === path,
+            refStillLive: svgRef.current === svg,
+            svgClass: svg.getAttribute('class'),
+            circleR: circle.getAttribute('r'),
+            circleFill: circle.getAttribute('fill'),
+            pathD: path.getAttribute('d'),
+            clickLog: [...clickLog],
+          };
+
+          return { initial, updated };
+        });
+
+        assertEquals(result.initial, {
+          svgInstance: true,
+          gInstance: true,
+          circleInstance: true,
+          pathInstance: true,
+          gradInstance: true,
+          gradTagLocalName: 'linearGradient',
+          allSvgNs: true,
+          htmlInsideForeignObjectNs: true,
+          svgClass: 'icon',
+          hasWrongClassNameAttr: false,
+          viewBox: '0 0 24 24',
+          circleR: '8',
+          circleFill: 'rebeccapurple',
+          pathD: 'M0 0 L8 8',
+          refIsLive: true,
+        });
+
+        assertEquals(result.updated, {
+          sameSvg: true,
+          sameCircle: true,
+          samePath: true,
+          refStillLive: true,
+          svgClass: 'icon active',
+          circleR: '10',
+          circleFill: 'crimson',
+          pathD: 'M0 0 L10 10',
+          clickLog: [8, 10],
         });
       },
     );

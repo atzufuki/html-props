@@ -18,6 +18,7 @@ export type { RefObject } from './ref.ts';
 export type {
   Constructor,
   ConstructorType,
+  CSSStyleObject,
   HTMLElementLike,
   HTMLProps,
   HTMLPropsInterface,
@@ -30,5 +31,6 @@ export type {
   PropsConfig,
   PropsConfigValidator,
   PropType,
+  StyleProp,
   TypedPropConfig,
 } from './types.ts';

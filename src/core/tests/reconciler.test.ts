@@ -975,6 +975,254 @@ Deno.test({
       },
     );
 
+    // =========================================================================
+    // 7. Cross-class & namespace constructor compatibility (issue #73)
+    // =========================================================================
+
+    await t.step(
+      'reconciler never cross-morphs plain <div> with new Div() or distinct { extends: "div" } classes',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          class DivA extends HTMLPropsMixin(HTMLDivElement, {
+            roleTag: prop('a'),
+          }) {}
+          DivA.define('reconcile-div-a', { extends: 'div' });
+
+          class DivB extends HTMLPropsMixin(HTMLDivElement, {
+            roleTag: prop('b'),
+          }) {}
+          DivB.define('reconcile-div-b', { extends: 'div' });
+
+          class CrossClassHost extends HTMLPropsMixin(HTMLElement, {
+            stage: prop<'plain' | 'builtin' | 'divA' | 'divB' | 'plainAgain'>('plain'),
+          }) {
+            render() {
+              if (this.stage === 'plain') {
+                const el = document.createElement('div');
+                el.dataset.key = 'shared';
+                el.className = 'plain-cls';
+                el.textContent = 'Plain';
+                const unkeyed = document.createElement('div');
+                unkeyed.className = 'unkeyed-plain';
+                unkeyed.textContent = 'Unkeyed Plain';
+                return [el, unkeyed];
+              }
+              if (this.stage === 'builtin') {
+                return [
+                  new Div({ dataset: { key: 'shared' }, className: 'builtin-cls', textContent: 'BuiltIn' }),
+                  new Div({ className: 'unkeyed-builtin', textContent: 'Unkeyed BuiltIn' }),
+                ];
+              }
+              if (this.stage === 'divA') {
+                return [
+                  new DivA({ dataset: { key: 'shared' }, className: 'a-cls', textContent: 'DivA' }),
+                  new DivA({ className: 'unkeyed-a', textContent: 'Unkeyed A' }),
+                ];
+              }
+              if (this.stage === 'divB') {
+                return [
+                  new DivB({ dataset: { key: 'shared' }, className: 'b-cls', textContent: 'DivB' }),
+                  new DivB({ className: 'unkeyed-b', textContent: 'Unkeyed B' }),
+                ];
+              }
+              const el = document.createElement('div');
+              el.dataset.key = 'shared';
+              el.className = 'plain-again';
+              el.textContent = 'Plain Again';
+              return [el];
+            }
+          }
+          CrossClassHost.define('cross-class-host');
+
+          const host = new CrossClassHost();
+          document.body.appendChild(host);
+          (window as any).testHost = host;
+          (window as any).classes = { Div, DivA, DivB };
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const host = (window as any).testHost;
+          const { Div, DivA, DivB } = (window as any).classes;
+
+          const snap = () => ({
+            keyedClass: host.children[0]?.className,
+            keyedText: host.children[0]?.textContent,
+            keyedIsDiv: host.children[0] instanceof Div,
+            keyedIsDivA: host.children[0] instanceof DivA,
+            keyedIsDivB: host.children[0] instanceof DivB,
+            keyedIsPlain: host.children[0]?.constructor === HTMLDivElement,
+            unkeyedClass: host.children[1]?.className ?? null,
+            unkeyedText: host.children[1]?.textContent ?? null,
+            unkeyedIsDiv: host.children[1] instanceof Div,
+            unkeyedIsDivA: host.children[1] instanceof DivA,
+            unkeyedIsDivB: host.children[1] instanceof DivB,
+          });
+
+          const plain0 = host.children[0];
+          const plain1 = host.children[1];
+
+          host.stage = 'builtin';
+          await Promise.resolve();
+          const builtinSnap = {
+            ...snap(),
+            replacedKeyed: host.children[0] !== plain0 && !plain0.isConnected,
+            replacedUnkeyed: host.children[1] !== plain1 && !plain1.isConnected,
+          };
+          const builtin0 = host.children[0];
+          const builtin1 = host.children[1];
+
+          host.stage = 'divA';
+          await Promise.resolve();
+          const divASnap = {
+            ...snap(),
+            replacedKeyed: host.children[0] !== builtin0 && !builtin0.isConnected,
+            replacedUnkeyed: host.children[1] !== builtin1 && !builtin1.isConnected,
+          };
+          const divA0 = host.children[0];
+          const divA1 = host.children[1];
+
+          host.stage = 'divB';
+          await Promise.resolve();
+          const divBSnap = {
+            ...snap(),
+            replacedKeyed: host.children[0] !== divA0 && !divA0.isConnected,
+            replacedUnkeyed: host.children[1] !== divA1 && !divA1.isConnected,
+          };
+          const divB0 = host.children[0];
+
+          host.stage = 'plainAgain';
+          await Promise.resolve();
+          const plainAgainSnap = {
+            ...snap(),
+            replacedKeyed: host.children[0] !== divB0 && !divB0.isConnected,
+          };
+
+          return { builtinSnap, divASnap, divBSnap, plainAgainSnap };
+        });
+
+        assertEquals(result.builtinSnap, {
+          keyedClass: 'builtin-cls',
+          keyedText: 'BuiltIn',
+          keyedIsDiv: true,
+          keyedIsDivA: false,
+          keyedIsDivB: false,
+          keyedIsPlain: false,
+          unkeyedClass: 'unkeyed-builtin',
+          unkeyedText: 'Unkeyed BuiltIn',
+          unkeyedIsDiv: true,
+          unkeyedIsDivA: false,
+          unkeyedIsDivB: false,
+          replacedKeyed: true,
+          replacedUnkeyed: true,
+        });
+
+        assertEquals(result.divASnap, {
+          keyedClass: 'a-cls',
+          keyedText: 'DivA',
+          keyedIsDiv: false,
+          keyedIsDivA: true,
+          keyedIsDivB: false,
+          keyedIsPlain: false,
+          unkeyedClass: 'unkeyed-a',
+          unkeyedText: 'Unkeyed A',
+          unkeyedIsDiv: false,
+          unkeyedIsDivA: true,
+          unkeyedIsDivB: false,
+          replacedKeyed: true,
+          replacedUnkeyed: true,
+        });
+
+        assertEquals(result.divBSnap, {
+          keyedClass: 'b-cls',
+          keyedText: 'DivB',
+          keyedIsDiv: false,
+          keyedIsDivA: false,
+          keyedIsDivB: true,
+          keyedIsPlain: false,
+          unkeyedClass: 'unkeyed-b',
+          unkeyedText: 'Unkeyed B',
+          unkeyedIsDiv: false,
+          unkeyedIsDivA: false,
+          unkeyedIsDivB: true,
+          replacedKeyed: true,
+          replacedUnkeyed: true,
+        });
+
+        assertEquals(result.plainAgainSnap, {
+          keyedClass: 'plain-again',
+          keyedText: 'Plain Again',
+          keyedIsDiv: false,
+          keyedIsDivA: false,
+          keyedIsDivB: false,
+          keyedIsPlain: true,
+          unkeyedClass: null,
+          unkeyedText: null,
+          unkeyedIsDiv: false,
+          unkeyedIsDivA: false,
+          unkeyedIsDivB: false,
+          replacedKeyed: true,
+        });
+      },
+    );
+
+    await t.step(
+      'Phase 4 buckets incompatible constructors sharing localName separately and preserves matching identities',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          class CustomDivOne extends HTMLPropsMixin(HTMLDivElement) {}
+          CustomDivOne.define('phase4-div-one', { extends: 'div' });
+
+          class CustomDivTwo extends HTMLPropsMixin(HTMLDivElement) {}
+          CustomDivTwo.define('phase4-div-two', { extends: 'div' });
+
+          class Phase4MixedHost extends HTMLPropsMixin(HTMLElement, {
+            reordered: prop(false),
+          }) {
+            render() {
+              const plain = document.createElement('div');
+              plain.className = this.reordered ? 'plain-2' : 'plain-1';
+              plain.textContent = this.reordered ? 'P2' : 'P1';
+              const one = new CustomDivOne({ className: this.reordered ? 'one-2' : 'one-1', textContent: 'One' });
+              const two = new CustomDivTwo({ className: this.reordered ? 'two-2' : 'two-1', textContent: 'Two' });
+              return this.reordered ? [two, plain, one] : [plain, one, two];
+            }
+          }
+          Phase4MixedHost.define('phase4-mixed-host');
+
+          const host = new Phase4MixedHost();
+          document.body.appendChild(host);
+          (window as any).testHost = host;
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const host = (window as any).testHost;
+          const [origPlain, origOne, origTwo] = Array.from(host.children) as HTMLElement[];
+
+          host.reordered = true;
+          await Promise.resolve();
+
+          const [after0, after1, after2] = Array.from(host.children) as HTMLElement[];
+          return {
+            sameTwo: after0 === origTwo,
+            samePlain: after1 === origPlain,
+            sameOne: after2 === origOne,
+            classes: [after0.className, after1.className, after2.className],
+          };
+        });
+
+        assertEquals(result, {
+          sameTwo: true,
+          samePlain: true,
+          sameOne: true,
+          classes: ['two-2', 'plain-2', 'one-2'],
+        });
+      },
+    );
+
     await teardownBrowser(ctx);
   },
 });
