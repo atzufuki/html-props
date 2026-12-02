@@ -24,6 +24,7 @@ permissions:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Validate inputs
@@ -97,7 +98,9 @@ jobs:
         run: deno task check
 
       - name: Install Playwright browsers
-        run: deno run -A npm:playwright@1.48.0 install --with-deps chromium
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: npx --yes playwright@1.48.0 install --with-deps chromium
 
       - name: Run test suite
         run: deno task test
