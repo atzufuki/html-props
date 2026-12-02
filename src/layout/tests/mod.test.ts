@@ -450,6 +450,554 @@ Deno.test({
       assertEquals(result.morphedAfter, { width: '', height: '' });
     });
 
+    await t.step(
+      'SizedBox applies initial sizing, updates reactively, and preserves explicit style overrides',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          import { SizedBox } from "./src/layout/mod.ts";
+
+          const defaultBox = new SizedBox();
+          const sized = new SizedBox({
+            width: '120px',
+            height: '60px',
+            content: new Div({ textContent: 'Sized content' }),
+          });
+          const mixed = new SizedBox({
+            height: '40px',
+            style: { width: '50px', backgroundColor: 'green' },
+          });
+          const guarded = new SizedBox({ width: '90px' });
+
+          document.body.append(defaultBox, sized, mixed, guarded);
+          (window as any).testSizedExtra = { defaultBox, sized, mixed, guarded };
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const { defaultBox, sized, mixed, guarded } = (window as any).testSizedExtra;
+
+          const defaultState = {
+            display: defaultBox.style.display,
+            width: defaultBox.style.width,
+            height: defaultBox.style.height,
+          };
+
+          const initialRect = sized.getBoundingClientRect();
+          const initialSized = {
+            display: sized.style.display,
+            width: sized.style.width,
+            height: sized.style.height,
+            rectWidth: Math.round(initialRect.width),
+            rectHeight: Math.round(initialRect.height),
+            text: sized.textContent,
+          };
+
+          // Reactive prop updates
+          sized.width = '180px';
+          await Promise.resolve();
+          const afterWidthUpdate = {
+            width: sized.style.width,
+            height: sized.style.height,
+          };
+
+          sized.height = '90px';
+          await Promise.resolve();
+          const afterHeightUpdate = {
+            width: sized.style.width,
+            height: sized.style.height,
+          };
+
+          // Clearing prop-owned height preserves explicit style.width and backgroundColor
+          mixed.height = '';
+          await Promise.resolve();
+          const afterMixedClear = {
+            width: mixed.style.width,
+            height: mixed.style.height,
+            backgroundColor: mixed.style.backgroundColor,
+          };
+
+          // Externally overwritten style.width is not wiped when width prop resets
+          guarded.style.width = '75px';
+          guarded.width = '';
+          await Promise.resolve();
+          const guardedWidth = guarded.style.width;
+
+          return {
+            defaultState,
+            initialSized,
+            afterWidthUpdate,
+            afterHeightUpdate,
+            afterMixedClear,
+            guardedWidth,
+          };
+        });
+
+        assertEquals(result.defaultState, { display: 'block', width: '', height: '' });
+        assertEquals(result.initialSized, {
+          display: 'block',
+          width: '120px',
+          height: '60px',
+          rectWidth: 120,
+          rectHeight: 60,
+          text: 'Sized content',
+        });
+        assertEquals(result.afterWidthUpdate, { width: '180px', height: '60px' });
+        assertEquals(result.afterHeightUpdate, { width: '180px', height: '90px' });
+        assertEquals(result.afterMixedClear, { width: '50px', height: '', backgroundColor: 'green' });
+        assertEquals(result.guardedWidth, '75px');
+      },
+    );
+
+    await t.step('Padding applies initial styles, updates reactively, and preserves styles across morphs', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          import { Padding } from "./src/layout/mod.ts";
+
+          class PaddingHost extends HTMLPropsMixin(HTMLElement, {
+            pad: prop('12px'),
+            dimmed: prop(false),
+          }) {
+            render() {
+              return new Padding({
+                dataset: { key: 'pad-box' },
+                padding: this.pad,
+                style: { opacity: this.dimmed ? '0.5' : '1' },
+                content: new Div({ textContent: 'Padded' }),
+              });
+            }
+          }
+          PaddingHost.define('padding-morph-host');
+
+          const defaultPadding = new Padding({
+            content: new Div({ textContent: 'Default' }),
+          });
+          const customPadding = new Padding({
+            padding: '16px',
+            style: { backgroundColor: 'red' },
+            content: new Div({ textContent: 'Custom' }),
+          });
+          const host = new PaddingHost();
+
+          document.body.append(defaultPadding, customPadding, host);
+          (window as any).testPadding = { defaultPadding, customPadding, host };
+        `,
+      });
+
+      const result = await ctx.page.evaluate(async () => {
+        const { defaultPadding, customPadding, host } = (window as any).testPadding;
+
+        const defaultInitial = {
+          display: defaultPadding.style.display,
+          padding: defaultPadding.style.padding,
+          text: defaultPadding.textContent,
+        };
+
+        const customInitial = {
+          display: customPadding.style.display,
+          padding: customPadding.style.padding,
+          computedPaddingTop: getComputedStyle(customPadding).paddingTop,
+          backgroundColor: customPadding.style.backgroundColor,
+        };
+
+        // Reactive update
+        customPadding.padding = '8px 24px';
+        await Promise.resolve();
+        const afterUpdate = {
+          display: customPadding.style.display,
+          padding: customPadding.style.padding,
+          backgroundColor: customPadding.style.backgroundColor,
+        };
+
+        // Clear padding prop
+        customPadding.padding = '';
+        await Promise.resolve();
+        const afterClear = {
+          display: customPadding.style.display,
+          padding: customPadding.style.padding,
+          backgroundColor: customPadding.style.backgroundColor,
+        };
+
+        // Parent style morph preserves padding; clearing padding via morph preserves opacity
+        const morphed = host.querySelector('[data-key="pad-box"]') as HTMLElement;
+        host.dimmed = true;
+        await Promise.resolve();
+        const afterStyleMorph = {
+          sameNode: host.querySelector('[data-key="pad-box"]') === morphed,
+          display: morphed.style.display,
+          padding: morphed.style.padding,
+          opacity: morphed.style.opacity,
+        };
+
+        host.pad = '';
+        await Promise.resolve();
+        await Promise.resolve();
+        const afterMorphClear = {
+          display: morphed.style.display,
+          padding: morphed.style.padding,
+          opacity: morphed.style.opacity,
+        };
+
+        return {
+          defaultInitial,
+          customInitial,
+          afterUpdate,
+          afterClear,
+          afterStyleMorph,
+          afterMorphClear,
+        };
+      });
+
+      assertEquals(result.defaultInitial, {
+        display: 'block',
+        padding: '0px',
+        text: 'Default',
+      });
+      assertEquals(result.customInitial, {
+        display: 'block',
+        padding: '16px',
+        computedPaddingTop: '16px',
+        backgroundColor: 'red',
+      });
+      assertEquals(result.afterUpdate, {
+        display: 'block',
+        padding: '8px 24px',
+        backgroundColor: 'red',
+      });
+      assertEquals(result.afterClear, {
+        display: 'block',
+        padding: '',
+        backgroundColor: 'red',
+      });
+      assertEquals(result.afterStyleMorph, {
+        sameNode: true,
+        display: 'block',
+        padding: '12px',
+        opacity: '0.5',
+      });
+      assertEquals(result.afterMorphClear, {
+        display: 'block',
+        padding: '',
+        opacity: '0.5',
+      });
+    });
+
+    await t.step(
+      'Expanded applies flex styles, expands proportionally, updates reactively, and preserves styles',
+      async () => {
+        await loadTestPage(ctx.page, {
+          code: `
+          import { Expanded } from "./src/layout/mod.ts";
+
+          class ExpandedHost extends HTMLPropsMixin(HTMLElement, {
+            weight: prop(2),
+            dimmed: prop(false),
+          }) {
+            render() {
+              return new Row({
+                style: { width: '400px' },
+                content: [
+                  new Expanded({
+                    dataset: { key: 'exp-a' },
+                    flex: this.weight,
+                    style: { opacity: this.dimmed ? '0.5' : '1' },
+                    content: new Div({ textContent: 'A' }),
+                  }),
+                  new Expanded({
+                    dataset: { key: 'exp-b' },
+                    content: new Div({ textContent: 'B' }),
+                  }),
+                ],
+              });
+            }
+          }
+          ExpandedHost.define('expanded-morph-host');
+
+          const standalone = new Expanded({
+            style: { backgroundColor: 'blue' },
+            content: new Div({ textContent: 'Solo' }),
+          });
+          const host = new ExpandedHost();
+
+          document.body.append(standalone, host);
+          (window as any).testExpanded = { standalone, host };
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const { standalone, host } = (window as any).testExpanded;
+
+          const standaloneInitial = {
+            display: standalone.style.display,
+            minWidth: standalone.style.minWidth,
+            minHeight: standalone.style.minHeight,
+            flexGrow: standalone.style.flexGrow,
+            backgroundColor: standalone.style.backgroundColor,
+          };
+
+          // Reactive prop update on standalone
+          standalone.flex = 4;
+          await Promise.resolve();
+          const standaloneUpdated = {
+            display: standalone.style.display,
+            minWidth: standalone.style.minWidth,
+            minHeight: standalone.style.minHeight,
+            flexGrow: standalone.style.flexGrow,
+            backgroundColor: standalone.style.backgroundColor,
+          };
+
+          const expA = host.querySelector('[data-key="exp-a"]') as HTMLElement;
+          const expB = host.querySelector('[data-key="exp-b"]') as HTMLElement;
+
+          const initialWidths = {
+            flexA: expA.style.flexGrow,
+            flexB: expB.style.flexGrow,
+            widthA: Math.round(expA.getBoundingClientRect().width),
+            widthB: Math.round(expB.getBoundingClientRect().width),
+          };
+
+          // Parent style morph preserves flex and default layout styles
+          host.dimmed = true;
+          await Promise.resolve();
+          const afterStyleMorph = {
+            sameNode: host.querySelector('[data-key="exp-a"]') === expA,
+            display: expA.style.display,
+            minWidth: expA.style.minWidth,
+            minHeight: expA.style.minHeight,
+            flexGrow: expA.style.flexGrow,
+            opacity: expA.style.opacity,
+          };
+
+          // Update flex weight to 3 (3:1 split of 400px -> 300px / 100px)
+          host.weight = 3;
+          await Promise.resolve();
+          await Promise.resolve();
+          const updatedWidths = {
+            flexA: expA.style.flexGrow,
+            widthA: Math.round(expA.getBoundingClientRect().width),
+            widthB: Math.round(expB.getBoundingClientRect().width),
+            opacity: expA.style.opacity,
+          };
+
+          return {
+            standaloneInitial,
+            standaloneUpdated,
+            initialWidths,
+            afterStyleMorph,
+            updatedWidths,
+          };
+        });
+
+        assertEquals(result.standaloneInitial, {
+          display: 'flex',
+          minWidth: '0px',
+          minHeight: '0px',
+          flexGrow: '1',
+          backgroundColor: 'blue',
+        });
+        assertEquals(result.standaloneUpdated, {
+          display: 'flex',
+          minWidth: '0px',
+          minHeight: '0px',
+          flexGrow: '4',
+          backgroundColor: 'blue',
+        });
+        assertEquals(result.initialWidths.flexA, '2');
+        assertEquals(result.initialWidths.flexB, '1');
+        assertEquals(result.initialWidths.widthA > result.initialWidths.widthB, true);
+        assertEquals(result.afterStyleMorph, {
+          sameNode: true,
+          display: 'flex',
+          minWidth: '0px',
+          minHeight: '0px',
+          flexGrow: '2',
+          opacity: '0.5',
+        });
+        assertEquals(result.updatedWidths, {
+          flexA: '3',
+          widthA: 300,
+          widthB: 100,
+          opacity: '0.5',
+        });
+      },
+    );
+
+    await t.step('Grid applies initial styles, updates reactively, clears props, and preserves styles', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          import { Grid } from "./src/layout/mod.ts";
+
+          class GridHost extends HTMLPropsMixin(HTMLElement, {
+            cols: prop('100px 200px'),
+            gap: prop('10px'),
+            dimmed: prop(false),
+          }) {
+            render() {
+              return new Grid({
+                dataset: { key: 'grid-box' },
+                columns: this.cols,
+                rows: '40px',
+                gap: this.gap,
+                style: { opacity: this.dimmed ? '0.5' : '1' },
+                content: [
+                  new Div({ dataset: { cell: '1' }, textContent: 'One' }),
+                  new Div({ dataset: { cell: '2' }, textContent: 'Two' }),
+                ],
+              });
+            }
+          }
+          GridHost.define('grid-morph-host');
+
+          const defaultGrid = new Grid();
+          const customGrid = new Grid({
+            columns: '100px 200px',
+            rows: '40px 60px',
+            gap: '12px',
+            style: { backgroundColor: 'yellow' },
+            content: [
+              new Div({ dataset: { cell: 'a' }, textContent: 'A' }),
+              new Div({ dataset: { cell: 'b' }, textContent: 'B' }),
+            ],
+          });
+          const host = new GridHost();
+
+          document.body.append(defaultGrid, customGrid, host);
+          (window as any).testGrid = { defaultGrid, customGrid, host };
+        `,
+      });
+
+      const result = await ctx.page.evaluate(async () => {
+        const { defaultGrid, customGrid, host } = (window as any).testGrid;
+
+        const defaultInitial = {
+          display: defaultGrid.style.display,
+          columns: defaultGrid.style.gridTemplateColumns,
+          rows: defaultGrid.style.gridTemplateRows,
+          gap: defaultGrid.style.gap,
+        };
+
+        const cellA = customGrid.querySelector('[data-cell="a"]') as HTMLElement;
+        const cellB = customGrid.querySelector('[data-cell="b"]') as HTMLElement;
+        const rectA = cellA.getBoundingClientRect();
+        const rectB = cellB.getBoundingClientRect();
+
+        const customInitial = {
+          display: customGrid.style.display,
+          columns: customGrid.style.gridTemplateColumns,
+          rows: customGrid.style.gridTemplateRows,
+          gap: customGrid.style.gap,
+          backgroundColor: customGrid.style.backgroundColor,
+          cellAWidth: Math.round(rectA.width),
+          cellBWidth: Math.round(rectB.width),
+          cellBToRightOfA: rectB.left > rectA.right,
+        };
+
+        // Reactive prop updates
+        customGrid.columns = '1fr 1fr 1fr';
+        customGrid.rows = '50px';
+        customGrid.gap = '16px';
+        await Promise.resolve();
+        const afterUpdate = {
+          display: customGrid.style.display,
+          columns: customGrid.style.gridTemplateColumns,
+          rows: customGrid.style.gridTemplateRows,
+          gap: customGrid.style.gap,
+          backgroundColor: customGrid.style.backgroundColor,
+        };
+
+        // Clear props to empty strings
+        customGrid.columns = '';
+        customGrid.rows = '';
+        customGrid.gap = '';
+        await Promise.resolve();
+        const afterClear = {
+          display: customGrid.style.display,
+          columns: customGrid.style.gridTemplateColumns,
+          rows: customGrid.style.gridTemplateRows,
+          gap: customGrid.style.gap,
+          backgroundColor: customGrid.style.backgroundColor,
+        };
+
+        // Parent style morph preserves grid props; prop morph updates on same node
+        const morphed = host.querySelector('[data-key="grid-box"]') as HTMLElement;
+        host.dimmed = true;
+        await Promise.resolve();
+        const afterStyleMorph = {
+          sameNode: host.querySelector('[data-key="grid-box"]') === morphed,
+          display: morphed.style.display,
+          columns: morphed.style.gridTemplateColumns,
+          rows: morphed.style.gridTemplateRows,
+          gap: morphed.style.gap,
+          opacity: morphed.style.opacity,
+        };
+
+        host.cols = '150px 150px';
+        host.gap = '20px';
+        await Promise.resolve();
+        await Promise.resolve();
+        const afterPropMorph = {
+          sameNode: host.querySelector('[data-key="grid-box"]') === morphed,
+          columns: morphed.style.gridTemplateColumns,
+          gap: morphed.style.gap,
+          opacity: morphed.style.opacity,
+        };
+
+        return {
+          defaultInitial,
+          customInitial,
+          afterUpdate,
+          afterClear,
+          afterStyleMorph,
+          afterPropMorph,
+        };
+      });
+
+      assertEquals(result.defaultInitial, {
+        display: 'grid',
+        columns: '1fr',
+        rows: 'auto',
+        gap: '0px',
+      });
+      assertEquals(result.customInitial, {
+        display: 'grid',
+        columns: '100px 200px',
+        rows: '40px 60px',
+        gap: '12px',
+        backgroundColor: 'yellow',
+        cellAWidth: 100,
+        cellBWidth: 200,
+        cellBToRightOfA: true,
+      });
+      assertEquals(result.afterUpdate, {
+        display: 'grid',
+        columns: '1fr 1fr 1fr',
+        rows: '50px',
+        gap: '16px',
+        backgroundColor: 'yellow',
+      });
+      assertEquals(result.afterClear, {
+        display: 'grid',
+        columns: '',
+        rows: '',
+        gap: '',
+        backgroundColor: 'yellow',
+      });
+      assertEquals(result.afterStyleMorph, {
+        sameNode: true,
+        display: 'grid',
+        columns: '100px 200px',
+        rows: '40px',
+        gap: '10px',
+        opacity: '0.5',
+      });
+      assertEquals(result.afterPropMorph, {
+        sameNode: true,
+        columns: '150px 150px',
+        gap: '20px',
+        opacity: '0.5',
+      });
+    });
+
     await t.step('MediaQuery updates on resize', async () => {
       await loadTestPage(ctx.page, {
         code: `
