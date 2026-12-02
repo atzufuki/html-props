@@ -119,7 +119,7 @@ Deno.test({
         `,
         });
 
-        const result = await ctx.page.evaluate(() => {
+        const result = await ctx.page.evaluate(async () => {
           const sub = (window as any).subCard;
           const initialText = sub.textContent;
           const initialMeta = sub.meta;
@@ -128,6 +128,7 @@ Deno.test({
           // Verify reactivity is preserved (still a signal-backed custom prop)
           sub.meta = { type: 'updated', default: 'next' };
           sub.onlyDefault = { default: 'third' };
+          await Promise.resolve();
 
           return {
             initialText,
@@ -169,7 +170,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const observed = (window as any).observed;
 
@@ -197,6 +198,7 @@ Deno.test({
         el.setAttribute('mycamelprop', 'from-attr');
         el.removeAttribute('isenabled');
         el.setAttribute('custom-name', 'gamma');
+        await Promise.resolve();
         const afterAttrWrite = {
           myCamelProp: el.myCamelProp,
           isEnabled: el.isEnabled,
@@ -410,22 +412,31 @@ Deno.test({
           const parent = new EventParent();
           document.body.appendChild(parent);
           const child = parent.querySelector("[data-key='c']")!;
-
-          child.dispatchEvent(new Event('ping'));
-
-          parent.mode = 'b';
-          const sameNodeAfterB = parent.querySelector("[data-key='c']") === child;
-          child.dispatchEvent(new Event('ping'));
-
-          parent.mode = 'none';
-          const sameNodeAfterNone = parent.querySelector("[data-key='c']") === child;
-          child.dispatchEvent(new Event('ping'));
-
-          (window as any).result = { log, sameNodeAfterB, sameNodeAfterNone };
+          (window as any).testParent = parent;
+          (window as any).testChild = child;
+          (window as any).testLog = log;
         `,
       });
 
-      const result = await ctx.page.evaluate(() => (window as any).result);
+      const result = await ctx.page.evaluate(async () => {
+        const parent = (window as any).testParent;
+        const child = (window as any).testChild;
+        const log = (window as any).testLog;
+
+        child.dispatchEvent(new Event('ping'));
+
+        parent.mode = 'b';
+        await Promise.resolve();
+        const sameNodeAfterB = parent.querySelector("[data-key='c']") === child;
+        child.dispatchEvent(new Event('ping'));
+
+        parent.mode = 'none';
+        await Promise.resolve();
+        const sameNodeAfterNone = parent.querySelector("[data-key='c']") === child;
+        child.dispatchEvent(new Event('ping'));
+
+        return { log, sameNodeAfterB, sameNodeAfterNone };
+      });
       assertEquals(result.sameNodeAfterB, true);
       assertEquals(result.sameNodeAfterNone, true);
       assertEquals(result.log, ['a', 'b']);

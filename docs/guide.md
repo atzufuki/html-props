@@ -199,6 +199,10 @@ See the [Reconciliation Guide](reconciliation.md) for details on how matching wo
 
 ### Controlling Updates
 
+Reactive prop and signal updates (as well as manual `requestUpdate()` calls) are automatically coalesced and flushed in
+a single microtask pass, so multiple writes in the same tick trigger only one `render()` pass without needing manual
+`batch()` wrappers.
+
 You can customize how updates are applied by implementing an `update()` method or using `forceUpdate()`.
 
 ### The update() Method
@@ -247,8 +251,8 @@ update() {
 
 ### Force Full Re-render
 
-If you need to bypass reconciliation entirely and replace all children (e.g., to reset third-party widgets or trigger
-CSS animations), use `forceUpdate()`:
+If you need to bypass reconciliation and flush synchronously (e.g., for immediate synchronous DOM readback, resetting
+third-party widgets, or triggering CSS animations), use `forceUpdate()`:
 
 ```typescript
 class MyComponent extends HTMLPropsMixin(HTMLElement) {

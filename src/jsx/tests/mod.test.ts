@@ -804,13 +804,14 @@ Deno.test({
         });
 
         // Reorder, update, remove id=1, and insert id=4
-        const afterUpdate = await ctx.page.evaluate(() => {
+        const afterUpdate = await ctx.page.evaluate(async () => {
           const app = (window as any).jsxTaskApp;
           app.tasks = [
             { id: 4, title: 'Delta', role: 'fourth' },
             { id: 3, title: 'Gamma Updated', role: 'third-updated' },
             { id: 2, title: 'Beta', role: 'second' },
           ];
+          await Promise.resolve();
 
           const intrinsicItems = Array.from(app.querySelectorAll('.intrinsic-list li')) as HTMLLIElement[];
           const builtinItems = Array.from(app.querySelectorAll('.builtin-list li')) as HTMLLIElement[];

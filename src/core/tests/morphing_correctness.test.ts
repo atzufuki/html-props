@@ -57,24 +57,30 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const initial = { childCount: el.childNodes.length, text: el.textContent };
 
         el.mode = 'null';
+        await Promise.resolve();
         const afterNull = { childCount: el.childNodes.length, text: el.textContent };
 
         el.mode = 'node';
+        await Promise.resolve();
         const afterRestore1 = { childCount: el.childNodes.length, text: el.textContent };
 
         el.mode = 'undefined';
+        await Promise.resolve();
         const afterUndefined = { childCount: el.childNodes.length, text: el.textContent };
 
         el.mode = 'node';
+        await Promise.resolve();
         el.mode = 'empty';
+        await Promise.resolve();
         const afterEmpty = { childCount: el.childNodes.length, text: el.textContent };
 
         el.mode = 'zero';
+        await Promise.resolve();
         const afterZero = { childCount: el.childNodes.length, text: el.textContent };
 
         return { initial, afterNull, afterRestore1, afterUndefined, afterEmpty, afterZero };
@@ -106,14 +112,16 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const step0 = { childCount: el.childNodes.length, text: el.textContent };
 
         el.show = true;
+        await Promise.resolve();
         const step1 = { childCount: el.childNodes.length, text: el.textContent };
 
         el.show = false;
+        await Promise.resolve();
         const step2 = { childCount: el.childNodes.length, text: el.textContent };
 
         return { step0, step1, step2 };
@@ -160,7 +168,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const box = el.firstElementChild as HTMLElement;
         const read = () => ({
@@ -171,21 +179,29 @@ Deno.test({
 
         const filled = read();
         el.mode = 'null';
+        await Promise.resolve();
         const afterNull = read();
 
         el.mode = 'filled';
+        await Promise.resolve();
         el.mode = 'undefined';
+        await Promise.resolve();
         const afterUndefined = read();
 
         el.mode = 'filled';
+        await Promise.resolve();
         el.mode = 'empty';
+        await Promise.resolve();
         const afterEmpty = read();
 
         el.mode = 'filled';
+        await Promise.resolve();
         el.mode = 'omitted';
+        await Promise.resolve();
         const afterOmitted = read();
 
         el.mode = 'zero';
+        await Promise.resolve();
         const afterZero = read();
 
         return { filled, afterNull, afterUndefined, afterEmpty, afterOmitted, afterZero };
@@ -246,14 +262,16 @@ Deno.test({
         `,
         });
 
-        const result = await ctx.page.evaluate(() => {
+        const result = await ctx.page.evaluate(async () => {
           const col = (window as any).testCol;
           const initialCount = col.children.length;
 
           col.gap = '16px';
+          await Promise.resolve();
           const afterFirstUpdate = { count: col.children.length, gap: col.style.gap };
 
           col.gap = '24px';
+          await Promise.resolve();
           const afterSecondUpdate = { count: col.children.length, gap: col.style.gap, text: col.textContent };
 
           return { initialCount, afterFirstUpdate, afterSecondUpdate };
@@ -312,7 +330,7 @@ Deno.test({
         `,
         });
 
-        const result = await ctx.page.evaluate(() => {
+        const result = await ctx.page.evaluate(async () => {
           const el = (window as any).testElement;
           const div = el.querySelector("[data-key='div']") as HTMLDivElement;
           const btn = el.querySelector("[data-key='btn']") as HTMLButtonElement;
@@ -332,6 +350,7 @@ Deno.test({
           };
 
           el.active = false;
+          await Promise.resolve();
 
           const after = {
             sameNodes: el.querySelector("[data-key='div']") === div &&
@@ -425,7 +444,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const btn = el.querySelector('button') as HTMLButtonElement;
 
@@ -433,6 +452,7 @@ Deno.test({
         const afterFirstClick = (window as any).getClicks();
 
         el.clickable = false;
+        await Promise.resolve();
         const onclickAfterMorph = btn.onclick;
         btn.click();
         const afterDisabledClick = (window as any).getClicks();
@@ -485,7 +505,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const target = el.querySelector('#ds-target') as HTMLElement;
 
@@ -496,6 +516,7 @@ Deno.test({
         };
 
         el.step = 1;
+        await Promise.resolve();
         const step1 = {
           sameNode: el.querySelector('#ds-target') === target,
           status: target.dataset.status,
@@ -504,6 +525,7 @@ Deno.test({
         };
 
         el.step = 2;
+        await Promise.resolve();
         const step2 = {
           sameNode: el.querySelector('#ds-target') === target,
           hasStatus: target.hasAttribute('data-status'),
@@ -553,7 +575,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const card = el.querySelector('#card') as HTMLElement;
 
@@ -566,6 +588,7 @@ Deno.test({
         };
 
         el.custom = false;
+        await Promise.resolve();
 
         const after = {
           sameNode: el.querySelector('#card') === card,
@@ -645,7 +668,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const child = el.querySelector('tracked-child-morph') as HTMLElement;
 
@@ -653,18 +676,19 @@ Deno.test({
 
         // Update unrelated parent state: child props did NOT change
         el.parentTick = 1;
+        await Promise.resolve();
         const afterUnrelatedParentUpdate = (window as any).getChildRenderCount();
 
         // Update child prop: child should render EXACTLY ONCE (not twice!)
         el.childCount = 2;
+        await Promise.resolve();
         const afterChildPropUpdate = (window as any).getChildRenderCount();
         const childTextAfterCount = child.textContent;
 
-        // Update multiple child props together in a batch: still ONCE
-        (window as any).batch(() => {
-          el.childLabel = 'B';
-          el.childCount = 3;
-        });
+        // Update multiple child props together without manual batch(): still ONCE
+        el.childLabel = 'B';
+        el.childCount = 3;
+        await Promise.resolve();
         const afterMultiPropUpdate = (window as any).getChildRenderCount();
         const childTextAfterMulti = child.textContent;
 
@@ -718,7 +742,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const PROPS_CONTROLLER = Symbol.for('html-props:controller');
         const el = (window as any).testElement;
         const target = el.querySelector("[data-key='target']") as any;
@@ -729,6 +753,7 @@ Deno.test({
         };
 
         el.version = 2;
+        await Promise.resolve();
 
         const v2 = {
           sameNode: el.querySelector("[data-key='target']") === target,
@@ -849,7 +874,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const { refA, refB, fnALog, fnBLog } = (window as any).refs;
         const div = el.querySelector("[data-key='obj']");
@@ -863,6 +888,7 @@ Deno.test({
         };
 
         el.stage = 'b';
+        await Promise.resolve();
         const stageB = {
           refAIsNull: refA.current === null,
           refBIsDiv: refB.current === div,
@@ -873,6 +899,7 @@ Deno.test({
         };
 
         el.stage = 'none';
+        await Promise.resolve();
         const stageNone = {
           refAIsNull: refA.current === null,
           refBIsNull: refB.current === null,
@@ -978,7 +1005,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const sharedRef = (window as any).sharedRef;
         const s0 = el.querySelector("[data-key='s0']");
@@ -987,6 +1014,7 @@ Deno.test({
         const initialIsS1 = sharedRef.current === s1;
 
         el.activeIdx = 0;
+        await Promise.resolve();
         const afterTransferIsS0 = sharedRef.current === s0;
 
         return { initialIsS1, afterTransferIsS0 };
@@ -1029,16 +1057,18 @@ Deno.test({
         `,
         });
 
-        const result = await ctx.page.evaluate(() => {
+        const result = await ctx.page.evaluate(async () => {
           const el = (window as any).testElement;
           const child = el.querySelector('stateful-child-reset') as any;
 
           // Mutate uncontrolled internal state
           child.internalCount = 42;
+          await Promise.resolve();
           const before = { label: child.label, internalCount: child.internalCount, text: child.textContent };
 
           // Stop passing controlled 'label' prop
           el.passLabel = false;
+          await Promise.resolve();
           const after = {
             sameChild: el.querySelector('stateful-child-reset') === child,
             label: child.label,
@@ -1081,12 +1111,13 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const box = el.querySelector("[data-key='box']") as HTMLElement;
 
         const before = { text: box.textContent, color: box.style.color, padding: box.style.padding };
         el.filled = false;
+        await Promise.resolve();
         const after = {
           sameNode: el.querySelector("[data-key='box']") === box,
           text: box.textContent,
@@ -1119,12 +1150,14 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         const before = { count: el.shadowRoot.childNodes.length, text: el.shadowRoot.textContent };
         el.show = false;
+        await Promise.resolve();
         const afterNull = { count: el.shadowRoot.childNodes.length, text: el.shadowRoot.textContent };
         el.show = true;
+        await Promise.resolve();
         const afterRestore = { count: el.shadowRoot.childNodes.length, text: el.shadowRoot.textContent };
         return { before, afterNull, afterRestore };
       });

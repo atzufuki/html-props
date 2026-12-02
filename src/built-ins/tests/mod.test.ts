@@ -191,9 +191,10 @@ Deno.test({
       assertEquals(initialState.textContent, 'Clicks: 5');
 
       // Update prop and check reactivity
-      const afterUpdate = await ctx.page.evaluate(() => {
+      const afterUpdate = await ctx.page.evaluate(async () => {
         const btn = (window as any).testBtn as any;
         btn.count = 6;
+        await Promise.resolve();
         return {
           textContent: btn.textContent,
         };
@@ -318,7 +319,7 @@ Deno.test({
         `,
       });
 
-      const result = await ctx.page.evaluate(() => {
+      const result = await ctx.page.evaluate(async () => {
         const list = (window as any).list;
         const initialLis = Array.from(list.querySelectorAll('li')) as HTMLLIElement[];
         (initialLis[0] as any).__marker = 'm1';
@@ -330,6 +331,7 @@ Deno.test({
           { id: 1, label: 'One' },
           { id: 4, label: 'Four' },
         ];
+        await Promise.resolve();
 
         const updatedLis = Array.from(list.querySelectorAll('li')) as HTMLLIElement[];
         return {
