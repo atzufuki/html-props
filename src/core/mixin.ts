@@ -31,10 +31,10 @@ export interface HTMLPropsElementConstructor<
     disconnectedCallback(): void;
     mountedCallback?(): void;
     unmountedCallback?(): void;
-    update?(): void;
+    update?(...args: any[]): any;
     defaultUpdate(): void;
     forceUpdate(): void;
-    requestUpdate(): void;
+    requestUpdate(...args: any[]): any;
     render(): any;
   };
   define(
@@ -46,6 +46,19 @@ export interface HTMLPropsElementConstructor<
 // Captures ShadowRoots attached via this.attachShadow() inside a Base class constructor
 // before HTMLPropsElement finishes super() and creates its PropsController.
 const pendingShadowRoots = new WeakMap<object, ShadowRoot>();
+
+/**
+ * Resolve the nearest non-`HTMLPropsMixin` ancestor constructor by walking up from `Base`.
+ * Used to distinguish third-party `Base`-owned lifecycle methods (`render`, `update`) and
+ * `shadowRootOptions` from `HTMLPropsMixin`-owned ones while preserving nested mixin inheritance.
+ */
+function getForeignBaseConstructor(Base: Constructor): Function | null {
+  let current: unknown = Base;
+  while (typeof current === 'function' && HTML_PROPS_MIXIN in current) {
+    current = Object.getPrototypeOf(current);
+  }
+  return typeof current === 'function' ? current : null;
+}
 
 export function HTMLPropsMixin<
   T extends Constructor,
@@ -65,6 +78,9 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
   Base: T,
   config?: POrConfig,
 ): HTMLPropsElementConstructor<T, any> & Pick<T, keyof T> {
+  const foreignBaseCtor = getForeignBaseConstructor(Base);
+  const foreignBaseProto = (foreignBaseCtor?.prototype ?? null) as object | null;
+
   class HTMLPropsElement extends Base {
     // Marker to identify classes created by HTMLPropsMixin
     static [HTML_PROPS_MIXIN] = true;
@@ -82,7 +98,7 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
     }
 
     static get observedAttributes() {
-      const baseAttrs = (Base as { observedAttributes?: string[] }).observedAttributes;
+      const baseAttrs = Reflect.get(Base, 'observedAttributes', this) as string[] | undefined;
       const propsConfig = (this as any).__propsConfig as PropsConfig | undefined;
       const ownAttrs = getObservedAttributes(propsConfig);
       if (!baseAttrs || baseAttrs.length === 0) {
@@ -111,12 +127,26 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
       }
       const existingShadowRoot = this[PROPS_CONTROLLER]?.getShadowRoot() ?? pendingShadowRoot;
 
-      this[PROPS_CONTROLLER] = new PropsController(this, propsConfig, props, existingShadowRoot);
+      this[PROPS_CONTROLLER] = new PropsController(
+        this,
+        propsConfig,
+        props,
+        existingShadowRoot,
+        foreignBaseProto,
+      );
 
-      // Handle class-level declarative Shadow DOM (`static shadowRootOptions`)
-      const shadowRootOptions = (this.constructor as { shadowRootOptions?: ShadowRootInit }).shadowRootOptions;
-      if (shadowRootOptions && !existingShadowRoot && !this.shadowRoot) {
-        this.attachShadow(shadowRootOptions);
+      // Handle class-level declarative Shadow DOM (`static shadowRootOptions`) only when
+      // defined by an HTMLPropsMixin class/subclass (not inherited from a third-party Base like LitElement).
+      const ctor = this.constructor as { shadowRootOptions?: ShadowRootInit };
+      const foreignShadowRootOptions = (foreignBaseCtor as { shadowRootOptions?: ShadowRootInit } | null)
+        ?.shadowRootOptions;
+      if (
+        ctor.shadowRootOptions &&
+        ctor.shadowRootOptions !== foreignShadowRootOptions &&
+        !existingShadowRoot &&
+        !this.shadowRoot
+      ) {
+        this.attachShadow(ctor.shadowRootOptions);
       }
     }
 
@@ -205,27 +235,36 @@ export function HTMLPropsMixin<T extends Constructor, POrConfig = {}>(
       this[PROPS_CONTROLLER]?.attributeChangedCallback(name, oldVal, newVal);
     }
 
-    requestUpdate() {
-      // If parent has requestUpdate (e.g., Lit), delegate to it and skip our logic
+    requestUpdate(...args: unknown[]): unknown {
+      // If parent has requestUpdate (e.g., Lit or a parent HTMLPropsMixin),
+      // delegate with all arguments and return its result.
       // @ts-ignore
       if (super.requestUpdate) {
         // @ts-ignore
-        super.requestUpdate();
-        return;
+        return super.requestUpdate(...args);
       }
       // Controller may not exist yet during parent constructor execution
       this[PROPS_CONTROLLER]?.requestUpdate();
+      return undefined;
     }
 
     defaultUpdate() {
       // @ts-ignore
-      if (super.defaultUpdate) super.defaultUpdate();
+      if (super.defaultUpdate) {
+        // @ts-ignore
+        super.defaultUpdate();
+        if (HTML_PROPS_MIXIN in Base) return;
+      }
       this[PROPS_CONTROLLER]?.defaultUpdate();
     }
 
     forceUpdate() {
       // @ts-ignore
-      if (super.forceUpdate) super.forceUpdate();
+      if (super.forceUpdate) {
+        // @ts-ignore
+        super.forceUpdate();
+        if (HTML_PROPS_MIXIN in Base) return;
+      }
       this[PROPS_CONTROLLER]?.forceUpdate();
     }
   }
