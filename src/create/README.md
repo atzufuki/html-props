@@ -6,22 +6,22 @@
 
 Use `--reload` to make sure to use the latest template.
 
-```
-deno run --reload jsr:@html-props/create@^1.0.0-beta <project-name>
+```bash
+deno run --reload -A jsr:@html-props/create@^1.0.0 <project-name>
 ```
 
 Or, if installed globally:
 
-```
+```bash
 create-html-props <project-name>
 ```
 
 ## Example
 
-```
-deno run jsr:@html-props/create@^1.0.0-beta my-app
+```bash
+deno run -A jsr:@html-props/create@^1.0.0 my-app
 cd my-app
-# Start hacking!
+deno task dev
 ```
 
 ## License

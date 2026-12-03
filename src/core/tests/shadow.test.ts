@@ -6,7 +6,7 @@
  * @module
  */
 
-import { type assert, assertEquals } from '@std/assert';
+import { assertEquals } from '@std/assert';
 import { loadTestPage, setupBrowser, teardownBrowser, TEST_OPTIONS, type TestContext } from '../../test-utils/mod.ts';
 
 let ctx: TestContext;
@@ -101,9 +101,10 @@ Deno.test({
       assertEquals(initial.renderCount, 1);
       assertEquals(initial.innerHTML, 'Count: 0');
 
-      const afterUpdate = await ctx.page.evaluate(() => {
+      const afterUpdate = await ctx.page.evaluate(async () => {
         const el = (window as any).testElement;
         el.count = 5;
+        await Promise.resolve();
         return {
           renderCount: (window as any).getRenderCount(),
           innerHTML: el.shadowRoot.innerHTML,
@@ -1049,8 +1050,9 @@ Deno.test({
       assertEquals(initial.renderCount, 1);
       assertEquals(initial.innerHTML, 'Count: 0');
 
-      const afterUpdate = await ctx.page.evaluate(() => {
+      const afterUpdate = await ctx.page.evaluate(async () => {
         (window as any).el.count = 1;
+        await Promise.resolve();
         return {
           updateCount: (window as any).getUpdateCount(),
           renderCount: (window as any).getRenderCount(),
@@ -1144,20 +1146,23 @@ Deno.test({
       });
       assertEquals(initial, 'Count: 0');
 
-      const afterLow = await ctx.page.evaluate(() => {
+      const afterLow = await ctx.page.evaluate(async () => {
         (window as any).el.count = 4;
+        await Promise.resolve();
         return (window as any).el.shadowRoot.innerHTML;
       });
       assertEquals(afterLow, 'Count: 4');
 
-      const afterHigh = await ctx.page.evaluate(() => {
+      const afterHigh = await ctx.page.evaluate(async () => {
         (window as any).el.count = 6;
+        await Promise.resolve();
         return (window as any).el.shadowRoot.innerHTML;
       });
       assertEquals(afterHigh, 'Too high!');
 
-      const afterLowAgain = await ctx.page.evaluate(() => {
+      const afterLowAgain = await ctx.page.evaluate(async () => {
         (window as any).el.count = 2;
+        await Promise.resolve();
         return (window as any).el.shadowRoot.innerHTML;
       });
       assertEquals(afterLowAgain, 'Count: 2');
@@ -1195,8 +1200,9 @@ Deno.test({
       });
       assertEquals(initial, 1);
 
-      const afterRequestUpdate = await ctx.page.evaluate(() => {
+      const afterRequestUpdate = await ctx.page.evaluate(async () => {
         (window as any).el.requestUpdate();
+        await Promise.resolve();
         return (window as any).getRenderCount();
       });
       assertEquals(afterRequestUpdate, 2);
@@ -1276,79 +1282,177 @@ Deno.test({
       assertEquals(result.innerHTML, 'HelloWorld0');
     });
 
-    await t.step('constructor shadow: true attaches open shadow root', async () => {
-      await ctx.page.reload();
-      await loadTestPage(ctx.page, {
-        code: `
+    await t.step(
+      'constructor this.attachShadow({ mode: "open" }) attaches and renders into open shadow root',
+      async () => {
+        await ctx.page.reload();
+        await loadTestPage(ctx.page, {
+          code: `
           class MyEl extends HTMLPropsMixin(HTMLElement) {
+            constructor(props?: any) {
+              super(props);
+              this.attachShadow({ mode: "open" });
+            }
             render() {
               return "In Shadow!";
             }
           }
-          MyEl.define("my-el-shadow-true");
+          MyEl.define("my-el-attach-open");
 
-          const el = new MyEl({ shadow: true });
+          const el = new MyEl();
           document.body.appendChild(el);
           (window as any).el = el;
         `,
-      });
+        });
 
-      const result = await ctx.page.evaluate(() => {
-        const el = (window as any).el;
-        return {
-          hasShadow: el.shadowRoot !== null,
-          shadowText: el.shadowRoot?.textContent,
-        };
-      });
+        const result = await ctx.page.evaluate(() => {
+          const el = (window as any).el;
+          return {
+            hasShadow: el.shadowRoot !== null,
+            shadowText: el.shadowRoot?.textContent,
+          };
+        });
 
-      assertEquals(result.hasShadow, true);
-      assertEquals(result.shadowText, 'In Shadow!');
-    });
+        assertEquals(result.hasShadow, true);
+        assertEquals(result.shadowText, 'In Shadow!');
+      },
+    );
 
-    await t.step('static shadow = true attaches open shadow root', async () => {
-      await ctx.page.reload();
-      await loadTestPage(ctx.page, {
-        code: `
-          class MyElStatic extends HTMLPropsMixin(HTMLElement) {
-            static shadow = true;
+    await t.step(
+      'constructor this.attachShadow({ mode: "closed" }) captures closed shadow root and reconciles',
+      async () => {
+        await ctx.page.reload();
+        await loadTestPage(ctx.page, {
+          code: `
+          class MyClosedEl extends HTMLPropsMixin(HTMLElement, {
+            label: prop("Initial"),
+          }) {
+            spanRef = ref<HTMLSpanElement>();
+            constructor(props?: any) {
+              super(props);
+              this.attachShadow({ mode: "closed" });
+            }
             render() {
-              return "Static Shadow!";
+              return new Span({ ref: this.spanRef, textContent: this.label });
             }
           }
-          MyElStatic.define("my-el-static-shadow");
+          MyClosedEl.define("my-el-attach-closed");
 
-          const el = new MyElStatic();
+          const el = new MyClosedEl();
           document.body.appendChild(el);
           (window as any).el = el;
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const el = (window as any).el;
+          const span = el.spanRef.current as HTMLSpanElement;
+          const root = span?.getRootNode() as ShadowRoot;
+          const before = {
+            publicShadowIsNull: el.shadowRoot === null,
+            rootIsShadow: root instanceof ShadowRoot,
+            mode: root?.mode,
+            text: span?.textContent,
+            lightCount: el.childNodes.length,
+          };
+          el.label = 'Updated';
+          await Promise.resolve();
+          const after = {
+            sameSpan: el.spanRef.current === span,
+            text: span?.textContent,
+          };
+          return { before, after };
+        });
+
+        assertEquals(result.before, {
+          publicShadowIsNull: true,
+          rootIsShadow: true,
+          mode: 'closed',
+          text: 'Initial',
+          lightCount: 0,
+        });
+        assertEquals(result.after, {
+          sameSpan: true,
+          text: 'Updated',
+        });
+      },
+    );
+
+    await t.step('static shadowRootOptions attaches open and closed shadow roots declaratively', async () => {
+      await ctx.page.reload();
+      await loadTestPage(ctx.page, {
+        code: `
+          class MyElStaticOpen extends HTMLPropsMixin(HTMLElement) {
+            static shadowRootOptions: ShadowRootInit = { mode: "open" };
+            render() {
+              return "Static Open Shadow!";
+            }
+          }
+          MyElStaticOpen.define("my-el-static-open-shadow");
+
+          class MyElStaticClosed extends HTMLPropsMixin(HTMLElement) {
+            static shadowRootOptions: ShadowRootInit = { mode: "closed", delegatesFocus: true };
+            spanRef = ref<HTMLSpanElement>();
+            render() {
+              return new Span({ ref: this.spanRef, textContent: "Static Closed Shadow!" });
+            }
+          }
+          MyElStaticClosed.define("my-el-static-closed-shadow");
+
+          const openEl = new MyElStaticOpen();
+          document.body.appendChild(openEl);
+
+          const closedEl = new MyElStaticClosed();
+          document.body.appendChild(closedEl);
+
+          (window as any).openEl = openEl;
+          (window as any).closedEl = closedEl;
         `,
       });
 
       const result = await ctx.page.evaluate(() => {
-        const el = (window as any).el;
+        const openEl = (window as any).openEl;
+        const closedEl = (window as any).closedEl;
+        const closedRoot = closedEl.spanRef.current?.getRootNode() as ShadowRoot;
         return {
-          hasShadow: el.shadowRoot !== null,
-          shadowText: el.shadowRoot?.textContent,
+          openHasShadow: openEl.shadowRoot !== null,
+          openText: openEl.shadowRoot?.textContent,
+          closedPublicNull: closedEl.shadowRoot === null,
+          closedMode: closedRoot?.mode,
+          closedDelegatesFocus: closedRoot?.delegatesFocus,
+          closedText: closedEl.spanRef.current?.textContent,
+          closedLightCount: closedEl.childNodes.length,
         };
       });
 
-      assertEquals(result.hasShadow, true);
-      assertEquals(result.shadowText, 'Static Shadow!');
+      assertEquals(result, {
+        openHasShadow: true,
+        openText: 'Static Open Shadow!',
+        closedPublicNull: true,
+        closedMode: 'closed',
+        closedDelegatesFocus: true,
+        closedText: 'Static Closed Shadow!',
+        closedLightCount: 0,
+      });
     });
 
-    await t.step('shadow option from default prop config attaches shadow root', async () => {
+    await t.step('custom shadow prop is not hijacked as Shadow DOM', async () => {
       await ctx.page.reload();
       await loadTestPage(ctx.page, {
         code: `
-          class MyElConfig extends HTMLPropsMixin(HTMLElement, {
-            shadow: prop("open", { attribute: "shadow" }),
+          class BoxWithShadowProp extends HTMLPropsMixin(HTMLElement, {
+            shadow: prop(""),
           }) {
             render() {
-              return "Config Shadow!";
+              this.style.boxShadow = this.shadow;
             }
           }
-          MyElConfig.define("my-el-config-shadow");
+          BoxWithShadowProp.define("box-with-shadow-prop");
 
-          const el = new MyElConfig();
+          const el = new BoxWithShadowProp({
+            shadow: "0 2px 4px black",
+            content: new Div({ textContent: "Visible Light DOM" }),
+          });
           document.body.appendChild(el);
           (window as any).el = el;
         `,
@@ -1357,13 +1461,19 @@ Deno.test({
       const result = await ctx.page.evaluate(() => {
         const el = (window as any).el;
         return {
-          hasShadow: el.shadowRoot !== null,
-          shadowText: el.shadowRoot?.textContent,
+          hasShadowRoot: el.shadowRoot !== null,
+          shadowProp: el.shadow,
+          boxShadow: el.style.boxShadow,
+          textContent: el.textContent,
+          childCount: el.children.length,
         };
       });
 
-      assertEquals(result.hasShadow, true);
-      assertEquals(result.shadowText, 'Config Shadow!');
+      assertEquals(result.hasShadowRoot, false);
+      assertEquals(result.shadowProp, '0 2px 4px black');
+      assertEquals(result.boxShadow !== '', true);
+      assertEquals(result.textContent, 'Visible Light DOM');
+      assertEquals(result.childCount, 1);
     });
 
     // Teardown

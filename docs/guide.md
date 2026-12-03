@@ -97,39 +97,142 @@ class MyElement extends HTMLPropsMixin(HTMLElement, {
 
   // 3. Full Configuration
   myProp: prop('val', {
-    attribute: true, // Reflect to attribute (kebab-case)
-    // or attribute: 'my-attr' for custom name
-    event: 'my-prop-change', // Dispatch event on change
+    attribute: true, // Reflect to lowercase attribute name ('myprop')
+    // or attribute: 'my-attr' for a custom attribute name
+    event: 'my-prop-change', // Dispatch CustomEvent on change
   }),
+}) {}
+```
+
+### Attribute Reflection
+
+Setting `attribute: true` reflects a prop using the standard HTML/Lit lowercase attribute convention
+(`key.toLowerCase()`, e.g., `myProp` -> `myprop`, `tabIndex` -> `tabindex`). To reflect to a kebab-case or otherwise
+custom attribute name, pass a string instead:
+
+```typescript
+class MyElement extends HTMLPropsMixin(HTMLElement, {
+  isActive: prop(false, { attribute: true }), // Reflects to "isactive"
+  userName: prop('', { attribute: 'user-name' }), // Reflects to "user-name"
 }) {}
 ```
 
 ### Native Properties
 
-You can provide default values for native DOM properties directly. These are applied to the instance on construction and
-are **not** reactive (no signals created).
+You can provide default values for native DOM properties directly. These are **not** reactive (no signals created). In
+accordance with the WHATWG HTML Custom Elements specification (§4.13.2, which forbids custom element constructors from
+mutating attributes or children), native DOM defaults and constructor-passed DOM props (`style`, `dataset`, inline `on*`
+handlers, and standard attributes/properties) are applied on first connection in `connectedCallback()`, not inside
+`constructor()`. Signal-backed `prop()` values are initialized in `constructor()`.
 
 ```typescript
 class MyElement extends HTMLPropsMixin(HTMLElement, {
   tabIndex: 0,
   role: 'button',
-  style: { color: 'red' }, // Merged with existing styles
+  style: { color: 'red' }, // Merged with existing styles on first connect
 }) {}
+```
+
+### Inline Styles & CSS Custom Properties
+
+The `style` prop accepts a `StyleProp` (`CSSStyleObject | string`), where `CSSStyleObject` extends
+`Partial<CSSStyleDeclaration>` with typed CSS custom properties (`--*`):
+
+```typescript
+import { HTMLPropsMixin, prop } from '@html-props/core';
+import { Div } from '@html-props/built-ins';
+
+class ThemedCard extends HTMLPropsMixin(HTMLElement, {
+  accent: prop('#a78bfa'),
+}) {
+  render() {
+    return new Div({
+      textContent: 'Themed card',
+      style: {
+        '--card-accent': this.accent,
+        border: '1px solid var(--card-accent)',
+        color: 'var(--card-accent)',
+        padding: '1rem',
+      },
+    });
+  }
+}
+
+ThemedCard.define('themed-card');
+```
+
+CSS custom properties are applied via `element.style.setProperty()` and cleanly removed via
+`element.style.removeProperty()` if omitted on a subsequent render or set to `''`.
+
+## Shadow DOM
+
+Components render into Light DOM by default. To opt into Shadow DOM, use either standard `this.attachShadow()` or the
+declarative `static shadowRootOptions` class field. `HTMLPropsMixin` automatically renders and reconciles into the
+attached `ShadowRoot` — including for `mode: 'closed'` roots where `this.shadowRoot` is `null`.
+
+### Declarative `static shadowRootOptions`
+
+Declare `static shadowRootOptions` with any standard `ShadowRootInit` options to attach a shadow root automatically on
+construction:
+
+```typescript
+import { HTMLPropsMixin, prop } from '@html-props/core';
+import { Div } from '@html-props/built-ins';
+
+class ShadowCard extends HTMLPropsMixin(HTMLElement, {
+  title: prop('Card'),
+}) {
+  static shadowRootOptions: ShadowRootInit = { mode: 'open' };
+
+  render() {
+    return new Div({ textContent: this.title });
+  }
+}
+
+ShadowCard.define('shadow-card');
+```
+
+### Standard `this.attachShadow()`
+
+You can also call the native `this.attachShadow()` method in your `constructor()` (or on a base class). Calling
+`this.attachShadow({ mode: 'closed' })` keeps `element.shadowRoot` as `null` externally while `HTMLPropsMixin`
+internally tracks the returned `ShadowRoot` for rendering and reconciliation:
+
+```typescript
+import { HTMLPropsMixin, prop } from '@html-props/core';
+import { Div } from '@html-props/built-ins';
+
+class ClosedShadowCard extends HTMLPropsMixin(HTMLElement, {
+  title: prop('Secret'),
+}) {
+  constructor(props?: { title?: string }) {
+    super(props);
+    this.attachShadow({ mode: 'closed' });
+  }
+
+  render() {
+    return new Div({ textContent: this.title });
+  }
+}
+
+ClosedShadowCard.define('closed-shadow-card');
 ```
 
 ## Lifecycle Hooks
 
-Since HTML Props components are standard Web Components, you can use the standard lifecycle callbacks.
+Since HTML Props components are standard Web Components, you can use the standard `connectedCallback()` and
+`disconnectedCallback()` methods, or the higher-level `mountedCallback()` and `unmountedCallback()` hooks provided by
+`HTMLPropsMixin`.
 
 ### connectedCallback()
 
-Called when the component is connected to the DOM. This is a good place to fetch data or set up subscriptions. Always
-call `super.connectedCallback()`.
+Called synchronously when the component is connected to the DOM. Always call `super.connectedCallback()` first so
+`HTMLPropsMixin` applies deferred props, attaches refs, and runs the initial render.
 
 ### disconnectedCallback()
 
-Called when the component is disconnected from the DOM. Use this to clean up timers or subscriptions. Always call
-`super.disconnectedCallback()`.
+Called synchronously when the component is disconnected from the DOM. Always call `super.disconnectedCallback()` so
+`HTMLPropsMixin` disposes reactive effects, cancels pending updates, clears refs, and disconnects event listeners.
 
 ```typescript
 import { HTMLPropsMixin } from '@html-props/core';
@@ -143,7 +246,7 @@ class Timer extends HTMLPropsMixin(HTMLElement) {
 
   connectedCallback() {
     super.connectedCallback();
-    console.log('Timer mounted');
+    console.log('Timer connected');
     this.intervalId = setInterval(() => {
       this.count.update((c) => c + 1);
     }, 1000);
@@ -151,7 +254,7 @@ class Timer extends HTMLPropsMixin(HTMLElement) {
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    console.log('Timer unmounted');
+    console.log('Timer disconnected');
     clearInterval(this.intervalId);
   }
 
@@ -159,6 +262,58 @@ class Timer extends HTMLPropsMixin(HTMLElement) {
     return new Div({ textContent: `Seconds: ${this.count()}` });
   }
 }
+```
+
+### mountedCallback()
+
+An optional hook scheduled via `queueMicrotask()` after `connectedCallback()` finishes applying initial props, attaching
+refs, and running the initial render. Because it runs in a microtask after the synchronous mount completes:
+
+- The full rendered DOM subtree (including child components and parent render passes) is ready for layout measurement,
+  focusing child refs, or triggering async data fetches.
+- Updating parent props from a child's `mountedCallback()` will not collide with the parent's initial render cycle.
+- If the element is disconnected before the microtask runs, `mountedCallback()` is skipped automatically.
+- You do **not** need to call `super.mountedCallback()`.
+
+### unmountedCallback()
+
+An optional hook called synchronously during `disconnectedCallback()` after `HTMLPropsMixin` has torn down reactive
+effects, scheduled updates, refs, and event listeners. It pairs with `mountedCallback()` so you can handle mount/unmount
+logic cleanly without overriding `connectedCallback()` or `disconnectedCallback()`.
+
+```typescript
+import { HTMLPropsMixin, ref } from '@html-props/core';
+import { Input } from '@html-props/built-ins';
+
+class AutoFocusInput extends HTMLPropsMixin(HTMLElement) {
+  private inputRef = ref<HTMLInputElement>();
+  private abortController: AbortController | null = null;
+
+  mountedCallback() {
+    // Runs in a microtask after initial DOM mount completes
+    this.inputRef.current?.focus();
+    this.abortController = new AbortController();
+    window.addEventListener('resize', this.handleResize, {
+      signal: this.abortController.signal,
+    });
+  }
+
+  unmountedCallback() {
+    // Runs synchronously when disconnected from the DOM
+    this.abortController?.abort();
+    this.abortController = null;
+  }
+
+  private handleResize = () => {
+    // Handle window resize
+  };
+
+  render() {
+    return new Input({ ref: this.inputRef, placeholder: 'Type here...' });
+  }
+}
+
+AutoFocusInput.define('auto-focus-input');
 ```
 
 ## Custom Rendering
@@ -185,6 +340,10 @@ render() {
 See the [Reconciliation Guide](reconciliation.md) for details on how matching works and when to use keys.
 
 ### Controlling Updates
+
+Reactive prop and signal updates (as well as manual `requestUpdate()` calls) are automatically coalesced and flushed in
+a single microtask pass, so multiple writes in the same tick trigger only one `render()` pass without needing manual
+`batch()` wrappers.
 
 You can customize how updates are applied by implementing an `update()` method or using `forceUpdate()`.
 
@@ -234,8 +393,8 @@ update() {
 
 ### Force Full Re-render
 
-If you need to bypass reconciliation entirely and replace all children (e.g., to reset third-party widgets or trigger
-CSS animations), use `forceUpdate()`:
+If you need to bypass reconciliation and flush synchronously (e.g., for immediate synchronous DOM readback, resetting
+third-party widgets, or triggering CSS animations), use `forceUpdate()`:
 
 ```typescript
 class MyComponent extends HTMLPropsMixin(HTMLElement) {

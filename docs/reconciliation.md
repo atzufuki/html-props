@@ -1,6 +1,8 @@
 # Reconciliation
 
-HTML Props uses a custom reconciliation algorithm to efficiently update the DOM when component state changes. Instead of replacing all children on every render, it compares the previous and new render output and applies only the necessary changes.
+HTML Props uses a custom reconciliation algorithm to efficiently update the DOM when component state changes. Instead of
+replacing all children on every render, it compares the previous and new render output and applies only the necessary
+changes.
 
 ## How It Works
 
@@ -21,7 +23,8 @@ This approach preserves DOM element identity, which means:
 
 ## Using Keys with `dataset.key`
 
-When rendering lists of items, use `dataset.key` to help the reconciler identify which elements correspond to which data items:
+When rendering lists of items, use `dataset.key` to help the reconciler identify which elements correspond to which data
+items:
 
 ```typescript
 import { HTMLPropsMixin, prop } from '@html-props/core';
@@ -37,9 +40,9 @@ class TaskList extends HTMLPropsMixin(HTMLElement, {
 }) {
   render() {
     return new Ul({
-      content: this.tasks.map(task =>
+      content: this.tasks.map((task) =>
         new Li({
-          dataset: { key: `task-${task.id}` },  // Stable key based on item ID
+          dataset: { key: `task-${task.id}` }, // Stable key based on item ID
           textContent: task.title,
         })
       ),
@@ -50,7 +53,8 @@ class TaskList extends HTMLPropsMixin(HTMLElement, {
 
 ### Why Keys Matter
 
-Without keys, the reconciler matches elements by position. This can cause problems when items are added, removed, or reordered:
+Without keys, the reconciler matches elements by position. This can cause problems when items are added, removed, or
+reordered:
 
 ```typescript
 // Without keys - problematic
@@ -58,20 +62,19 @@ Without keys, the reconciler matches elements by position. This can cause proble
 // and the reconciler updates element 1's content instead of removing it.
 // This can cause focus loss and visual glitches.
 
-this.tasks.map(task =>
-  new Li({ textContent: task.title })  // No key!
-)
+this.tasks.map((task) => new Li({ textContent: task.title }) // No key!
+);
 
 // With keys - correct
 // The reconciler knows which DOM element corresponds to which task,
 // so removing a task removes the correct DOM element.
 
-this.tasks.map(task =>
+this.tasks.map((task) =>
   new Li({
     dataset: { key: `task-${task.id}` },
     textContent: task.title,
   })
-)
+);
 ```
 
 ### Key Requirements
@@ -113,7 +116,8 @@ Nodes with `dataset.key` or `id` attributes are matched by their key value:
 
 ### 2. Descendant ID Matching
 
-If a node contains descendants with IDs, the reconciler can match parent nodes by their children's IDs. This helps with complex nested structures.
+If a node contains descendants with IDs, the reconciler can match parent nodes by their children's IDs. This helps with
+complex nested structures.
 
 ### 3. Structural Equality
 
@@ -182,7 +186,9 @@ class OptimizedCounter extends HTMLPropsMixin(HTMLElement, {
     return new Div({
       content: [
         new Span({
-          ref: (el) => { this.countSpan = el; },
+          ref: (el) => {
+            this.countSpan = el;
+          },
           textContent: `Count: ${this.count}`,
         }),
         new Button({
@@ -244,11 +250,12 @@ update() {
 
 ## Comparison with Other Approaches
 
-| Approach | Pros | Cons |
-|----------|------|------|
-| **replaceChildren** | Simple, predictable | Loses focus, scroll, animations |
-| **Virtual DOM (React-style)** | Fast diffing | Memory overhead, complexity |
-| **HTML Props Reconciliation** | Real DOM, preserves state | Requires keys for lists |
-| **Incremental DOM** | Low memory | More complex API |
+| Approach                      | Pros                      | Cons                            |
+| ----------------------------- | ------------------------- | ------------------------------- |
+| **replaceChildren**           | Simple, predictable       | Loses focus, scroll, animations |
+| **Virtual DOM (React-style)** | Fast diffing              | Memory overhead, complexity     |
+| **HTML Props Reconciliation** | Real DOM, preserves state | Requires keys for lists         |
+| **Incremental DOM**           | Low memory                | More complex API                |
 
-HTML Props reconciliation works directly on the real DOM, avoiding the memory overhead of a virtual DOM while still providing efficient updates and state preservation.
+HTML Props reconciliation works directly on the real DOM, avoiding the memory overhead of a virtual DOM while still
+providing efficient updates and state preservation.

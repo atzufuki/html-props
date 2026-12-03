@@ -128,6 +128,7 @@ export async function bundleCode(code: string): Promise<string> {
     // @ts-ignore - Deno.bundle is unstable
     const result = await Deno.bundle({
       entrypoints: [tempFile],
+      platform: 'browser',
     });
 
     if (!result.success) {
@@ -152,6 +153,7 @@ export async function bundleFile(entryPoint: string): Promise<string> {
   // @ts-ignore - Deno.bundle is unstable
   const result = await Deno.bundle({
     entrypoints: [entryPoint],
+    platform: 'browser',
   });
 
   if (!result.success) {
