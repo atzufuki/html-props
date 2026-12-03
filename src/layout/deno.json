@@ -1,6 +1,6 @@
 {
   "name": "@html-props/layout",
-  "version": "1.0.0-beta.12",
+  "version": "1.0.0-rc.1",
   "license": "MIT",
   "exports": "./mod.ts",
   "publish": {
@@ -12,8 +12,8 @@
     "test": "deno test --allow-read --allow-env"
   },
   "imports": {
-    "@html-props/core": "jsr:@html-props/core@^1.0.0-beta.12",
-    "@html-props/signals": "jsr:@html-props/signals@^1.0.0-beta.12"
+    "@html-props/core": "jsr:@html-props/core@^1.0.0-rc.1",
+    "@html-props/signals": "jsr:@html-props/signals@^1.0.0-rc.1"
   },
   "compilerOptions": {
     "lib": [
