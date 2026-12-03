@@ -25,6 +25,21 @@ import { cancelControllerFlush, type FlushableController, scheduleControllerFlus
 import type { HTMLElementLike, PropsConfig } from './types.ts';
 
 /**
+ * Resolve a method data property along `proto`'s prototype chain without invoking accessors.
+ */
+function getPrototypeMethod(proto: object | null, name: string): unknown {
+  let current: object | null = proto;
+  while (current) {
+    const desc = Object.getOwnPropertyDescriptor(current, name);
+    if (desc) {
+      return 'value' in desc ? desc.value : undefined;
+    }
+    current = Object.getPrototypeOf(current);
+  }
+  return undefined;
+}
+
+/**
  * Internal controller coordinating prop state, events, attributes, rendering,
  * and lifecycle for an `HTMLPropsMixin` element instance.
  *
@@ -38,6 +53,7 @@ export class PropsController implements ManagedController, FlushableController {
   private ref: Props['ref'] | null = null;
   private host: HTMLElementLike;
   private shadowRoot: ShadowRoot | null = null;
+  private foreignBaseProto: object | null = null;
   private eventManager: PropEventManager;
   private updateScheduled = false;
   private isRendering = false;
@@ -54,10 +70,12 @@ export class PropsController implements ManagedController, FlushableController {
     propsConfig: PropsConfig = {},
     props: Props = {},
     shadowRoot: ShadowRoot | null = null,
+    foreignBaseProto: object | null = null,
   ) {
     this.host = host;
     this.props = props;
     this.shadowRoot = shadowRoot;
+    this.foreignBaseProto = foreignBaseProto;
     this.propsState = createPropsState(propsConfig);
     this.eventManager = new PropEventManager(host);
 
@@ -96,16 +114,42 @@ export class PropsController implements ManagedController, FlushableController {
     return applyCustomProps(props, this.propsState, this.eventManager);
   }
 
+  private getManagedRender(): (() => Node | Node[] | null | undefined) | null {
+    const hostRender = (this.host as HTMLElementLike & {
+      render?: unknown;
+    }).render;
+    if (typeof hostRender !== 'function') return null;
+    if (
+      this.foreignBaseProto &&
+      hostRender === getPrototypeMethod(this.foreignBaseProto, 'render')
+    ) {
+      return null;
+    }
+    return hostRender as () => Node | Node[] | null | undefined;
+  }
+
+  private getManagedUpdate(): (() => void) | null {
+    const hostUpdate = (this.host as HTMLElementLike & {
+      update?: unknown;
+    }).update;
+    if (typeof hostUpdate !== 'function') return null;
+    if (
+      this.foreignBaseProto &&
+      hostUpdate === getPrototypeMethod(this.foreignBaseProto, 'update')
+    ) {
+      return null;
+    }
+    return hostUpdate as () => void;
+  }
+
   /**
    * Apply content to target element from `render()` or Light DOM props.
    */
   applyContent(target: HTMLElementLike = this.getRenderTarget()): void {
-    const hostWithRender = this.host as HTMLElementLike & {
-      render?(): Node | Node[] | null | undefined;
-    };
+    const renderFn = this.getManagedRender();
 
-    if (hostWithRender.render) {
-      const renderResult = hostWithRender.render();
+    if (renderFn) {
+      const renderResult = renderFn.call(this.host);
 
       // Only use render() result if it returns actual Node(s), not Lit/FAST template results
       if (!isTemplateResult(renderResult)) {
@@ -126,7 +170,8 @@ export class PropsController implements ManagedController, FlushableController {
 
     // Props-based content (for wrappers without own render())
     if (this.lightDomApplied) return;
-    applyLightDomContentDirect(target, this.props);
+    this.lightDomApplied = true;
+    applyLightDomContentDirect(this.host, this.props);
   }
 
   private applyFullRender(): void {
@@ -135,14 +180,10 @@ export class PropsController implements ManagedController, FlushableController {
   }
 
   private performUpdate(): void {
-    const hostWithMethods = this.host as HTMLElementLike & {
-      update?(): void;
-      render?(): Node | Node[] | null;
-    };
-
     if (this.firstRenderDone) {
-      if (hostWithMethods.update) {
-        hostWithMethods.update();
+      const updateFn = this.getManagedUpdate();
+      if (updateFn) {
+        updateFn.call(this.host);
       } else {
         this.reconcileRender();
       }
@@ -215,13 +256,11 @@ export class PropsController implements ManagedController, FlushableController {
   }
 
   private reconcileRender(): void {
-    const hostWithRender = this.host as HTMLElementLike & {
-      render?(): Node | Node[] | null | undefined;
-    };
-    if (!hostWithRender.render) return;
+    const renderFn = this.getManagedRender();
+    if (!renderFn) return;
 
     const target = this.getRenderTarget();
-    const nextRender = hostWithRender.render();
+    const nextRender = renderFn.call(this.host);
 
     if (isTemplateResult(nextRender)) return;
 

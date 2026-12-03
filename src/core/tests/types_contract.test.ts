@@ -300,6 +300,25 @@ function _compileTimeCoreContracts(divInstance: HTMLDivElement): void {
 
   // @ts-expect-error ref rejects numbers
   new NativeButtonElement({ ref: 123 });
+
+  // ===========================================================================
+  // 6. Third-party Web Component base class wrapping (requestUpdate / update)
+  // ===========================================================================
+  class ThirdPartyBase extends HTMLElement {
+    label = '';
+    requestUpdate(_name?: PropertyKey, _oldValue?: unknown): Promise<boolean> {
+      return Promise.resolve(true);
+    }
+    update(_changedProperties: Map<PropertyKey, unknown>): void {}
+    render(): unknown {
+      return null;
+    }
+  }
+
+  const WrappedThirdParty = HTMLPropsMixin(ThirdPartyBase);
+  const wrappedEl = new WrappedThirdParty({ label: 'Hello', content: 'Slot' });
+  const reqResult: Promise<boolean> = wrappedEl.requestUpdate('label', '');
+  void reqResult;
 }
 
 void _compileTimeCoreContracts;
