@@ -1,10 +1,9 @@
 {
+  "version": "1.0.0-rc.1",
   "workspace": [
-    "./src/builder",
     "./src/built-ins",
     "./src/core",
     "./src/create",
-    "./src/create/template",
     "./src/jsx",
     "./src/layout",
     "./src/signals",
@@ -12,24 +11,27 @@
   ],
   "tasks": {
     "dev": "deno run --watch --allow-read --allow-write=src/landing --allow-run=deno --allow-net --allow-env --unstable-bundle src/landing/dev_server.ts",
-    "install:builder": "npm install --prefix ./src/builder",
-    "compile:builder": "npm run compile --prefix ./src/builder",
     "bundle": "deno bundle --minify --platform browser src/landing/main.ts --output src/landing/dist/main.bundle.js",
     "build": "deno task bundle",
     "start": "deno run --allow-net --allow-read src/landing/server.ts",
+    "check": "deno check src/signals/mod.ts src/jsx/jsx-runtime.ts src/core/mod.ts src/built-ins/mod.ts src/create/mod.ts src/layout/mod.ts src/landing/main.ts src/landing/server.ts scripts/sync-versions.ts src/core/tests/types_contract.test.ts src/signals/tests/types_contract.test.ts",
     "test": "deno test -A --unstable-bundle",
     "test:core": "deno test -A --unstable-bundle src/core/tests/",
     "test:signals": "deno test -A --unstable-bundle src/signals/tests/",
     "test:built-ins": "deno test -A --unstable-bundle src/built-ins/tests/",
+    "test:create": "deno test -A --unstable-bundle src/create/tests/",
     "test:jsx": "deno test -A --unstable-bundle src/jsx/tests/",
     "test:layout": "deno test -A --unstable-bundle src/layout/tests/",
     "test:landing": "deno test -A --unstable-bundle src/landing/tests/",
-    "playwright:install": "deno run -A npm:playwright@1.48.0 install chromium"
+    "playwright:install": "deno run -A npm:playwright@1.48.0 install chromium",
+    "version:sync": "deno run --allow-read --allow-write --allow-run=deno scripts/sync-versions.ts",
+    "publish:dry-run": "deno publish --dry-run"
   },
   "imports": {
     "@luca/esbuild-deno-loader": "jsr:@luca/esbuild-deno-loader@^0.11.1",
     "@std/assert": "jsr:@std/assert@^1.0.11",
     "esbuild": "npm:esbuild@^0.25.0",
+    "lit": "npm:lit@^3.2.0",
     "playwright": "npm:playwright@1.48.0",
     "wired-button": "https://esm.sh/wired-elements@3.0.0-rc.6/lib/wired-button.js?target=es2022"
   },
@@ -42,11 +44,22 @@
   },
   "lint": {
     "rules": {
-      "tags": ["jsr"]
+      "tags": [
+        "jsr"
+      ]
     }
   },
   "compilerOptions": {
-    "lib": ["dom", "deno.ns"],
+    "lib": [
+      "dom",
+      "deno.ns"
+    ],
+    "strict": true,
+    "strictFunctionTypes": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": false,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": false
   }
 }

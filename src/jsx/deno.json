@@ -1,12 +1,19 @@
 {
   "name": "@html-props/jsx",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-rc.1",
   "license": "MIT",
   "exports": {
-    "./jsx-runtime": "./jsx-runtime.ts"
+    "./jsx-runtime": "./jsx-runtime.ts",
+    "./jsx-dev-runtime": "./jsx-runtime.ts"
+  },
+  "publish": {
+    "exclude": [
+      "tests"
+    ]
   },
   "imports": {
-    "@html-props/jsx/jsx-runtime": "./jsx-runtime.ts"
+    "@html-props/jsx/jsx-runtime": "./jsx-runtime.ts",
+    "@html-props/jsx/jsx-dev-runtime": "./jsx-runtime.ts"
   },
   "compilerOptions": {
     "lib": [

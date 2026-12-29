@@ -8,6 +8,16 @@ import {
 } from '@html-props/core';
 import { Alignment } from './stack.ts';
 
+type ContainerStyleProp =
+  | 'width'
+  | 'height'
+  | 'padding'
+  | 'margin'
+  | 'backgroundColor'
+  | 'border'
+  | 'borderRadius'
+  | 'boxShadow';
+
 const config: {
   width: Prop<string>;
   height: Prop<string>;
@@ -18,7 +28,7 @@ const config: {
   radius: Prop<string>;
   alignment: Prop<string>;
   shadow: Prop<string>;
-  style: { display: string; boxSizing: string };
+  style: { boxSizing: string };
 } = {
   width: prop(''),
   height: prop(''),
@@ -29,7 +39,7 @@ const config: {
   radius: prop(''),
   alignment: prop(''),
   shadow: prop(''),
-  style: { display: 'block', boxSizing: 'border-box' },
+  style: { boxSizing: 'border-box' },
 };
 
 const ContainerBase:
@@ -41,56 +51,49 @@ const ContainerBase:
   & Pick<typeof HTMLElement, keyof typeof HTMLElement> = HTMLPropsMixin(HTMLElement, config);
 
 export class Container extends ContainerBase {
+  private _appliedStyles = new Map<ContainerStyleProp, string>();
+  private _appliedPlaceItems: string | null = null;
+
+  private syncStyle(prop: ContainerStyleProp, value: string): void {
+    if (value) {
+      this.style[prop] = value;
+      this._appliedStyles.set(prop, this.style[prop]);
+    } else {
+      const prev = this._appliedStyles.get(prop);
+      this._appliedStyles.delete(prop);
+      if (prev !== undefined && this.style[prop] === prev) {
+        this.style[prop] = '';
+      }
+    }
+  }
+
   render() {
-    const w = this.width;
-    if (w) this.style.width = w;
-
-    const h = this.height;
-    if (h) this.style.height = h;
-
-    const p = this.padding;
-    if (p) this.style.padding = p;
-
-    const m = this.margin;
-    if (m) this.style.margin = m;
-
-    const c = this.color;
-    if (c) this.style.backgroundColor = c;
-
-    const b = this.border;
-    if (b) this.style.border = b;
-
-    const r = this.radius;
-    if (r) this.style.borderRadius = r;
-
-    const s = this.shadow;
-    if (s) this.style.boxShadow = s;
+    this.syncStyle('width', this.width);
+    this.syncStyle('height', this.height);
+    this.syncStyle('padding', this.padding);
+    this.syncStyle('margin', this.margin);
+    this.syncStyle('backgroundColor', this.color);
+    this.syncStyle('border', this.border);
+    this.syncStyle('borderRadius', this.radius);
+    this.syncStyle('boxShadow', this.shadow);
 
     const align = this.alignment;
     if (align) {
-      this.style.display = 'flex';
-      // Map alignment to justify/align
-      // We can reuse the logic from Stack or Flex, but Container alignment is usually single child.
-      // Flutter: Alignment(x, y).
-      // Here we can use the string constants from Stack.
-
-      const cssAlign = (Alignment as any)[align] || align;
-      // Alignment in Stack uses place-items (grid).
-      // For flex:
-      // center -> justify-content: center; align-items: center;
-
-      if (cssAlign === 'center center') {
-        this.style.justifyContent = 'center';
-        this.style.alignItems = 'center';
-      } else if (cssAlign === 'start start') {
-        this.style.justifyContent = 'flex-start';
-        this.style.alignItems = 'flex-start';
-      }
-      // ... full mapping is tedious. Maybe switch to Grid for alignment?
-      // Grid is easier for 2D alignment.
-
+      const cssAlign = (Alignment as Record<string, string>)[align] || align;
       this.style.display = 'grid';
       this.style.placeItems = cssAlign;
+      this._appliedPlaceItems = this.style.placeItems;
+    } else if (this._appliedPlaceItems !== null) {
+      const prevPlaceItems = this._appliedPlaceItems;
+      this._appliedPlaceItems = null;
+      if (this.style.display === 'grid') {
+        this.style.display = 'block';
+      }
+      if (this.style.placeItems === prevPlaceItems) {
+        this.style.placeItems = '';
+      }
+    } else if (!this.style.display) {
+      this.style.display = 'block';
     }
   }
 }

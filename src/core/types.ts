@@ -17,6 +17,11 @@ export interface HTMLElementLike {
     listener: EventListener,
     options?: boolean | AddEventListenerOptions,
   ): void;
+  removeEventListener(
+    type: string,
+    listener: EventListener,
+    options?: boolean | EventListenerOptions,
+  ): void;
   replaceChildren(...nodes: (Node | string)[]): void;
   style: CSSStyleDeclaration;
   dataset: DOMStringMap;
@@ -30,6 +35,7 @@ export interface HTMLElementLike {
   readonly nodeType: number;
   readonly localName: string;
   readonly id: string;
+  readonly isConnected?: boolean;
   readonly attributes: NamedNodeMap;
   querySelectorAll(selectors: string): NodeListOf<Element>;
   readonly parentNode: ParentNode | null;
@@ -83,10 +89,11 @@ export type ConstructorType<T> = T extends StringConstructor ? string
   : T extends FunctionConstructor ? Function
   : any;
 
-// It is a config if it has 'type' OR 'default' OR 'attribute'
-type IsPropConfig<T> = T extends { type: any } ? true
-  : T extends { default: any } ? true
-  : T extends { attribute: any } ? true
+// It is a config if it has a PropType constructor, or is a PropConfig-shaped object with default/attribute
+type IsPropConfig<T> = T extends { type: PropType } ? true
+  : T extends { default: any; attribute?: boolean | string; event?: string; type?: PropType }
+    ? (keyof T extends keyof PropConfig ? true : false)
+  : T extends { attribute: boolean | string } ? (keyof T extends keyof PropConfig ? true : false)
   : false;
 
 type HasDefault<T> = T extends { default: any } ? true : false;
@@ -135,9 +142,22 @@ export interface HTMLPropsInterface {
   render(): Node | Node[] | null;
 }
 
+/**
+ * Inline style object supporting standard CSS properties and CSS custom properties (`--*`).
+ */
+export type CSSStyleObject = Partial<CSSStyleDeclaration> & {
+  [key: `--${string}`]: string | undefined;
+};
+
+/**
+ * Accepted value for the `style` prop: a style object (including CSS custom properties)
+ * or a raw inline CSS string.
+ */
+export type StyleProp = CSSStyleObject | string;
+
 // Helper to get the expected type for a native property
-// We allow Partial<CSSStyleDeclaration> | string for style
-export type NativePropertyType<T, K extends keyof T> = K extends 'style' ? Partial<CSSStyleDeclaration> | string
+// We allow StyleProp (including CSS custom properties) for style
+export type NativePropertyType<T, K extends keyof T> = K extends 'style' ? StyleProp
   : T[K];
 
 // Validator type to enforce:
@@ -149,7 +169,7 @@ export type PropsConfigValidator<T, C> = {
 };
 
 export type HTMLProps<T> = Omit<Partial<T>, 'style'> & {
-  style?: Partial<CSSStyleDeclaration> | string;
+  style?: StyleProp;
 } & {
   [key: string]: any;
 };

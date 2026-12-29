@@ -191,9 +191,10 @@ Deno.test({
       assertEquals(initialState.textContent, 'Clicks: 5');
 
       // Update prop and check reactivity
-      const afterUpdate = await ctx.page.evaluate(() => {
+      const afterUpdate = await ctx.page.evaluate(async () => {
         const btn = (window as any).testBtn as any;
         btn.count = 6;
+        await Promise.resolve();
         return {
           textContent: btn.textContent,
         };
@@ -209,6 +210,146 @@ Deno.test({
       });
 
       assertEquals(styleResult, 'red');
+    });
+
+    await t.step('All exported built-ins register customized built-in tags and instantiate cleanly', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          import * as BuiltIns from './src/built-ins/mod.ts';
+
+          const seen = new Set<unknown>();
+          const failures: string[] = [];
+          let uniqueCount = 0;
+
+          for (const [name, Ctor] of Object.entries(BuiltIns)) {
+            if (typeof Ctor !== 'function') {
+              failures.push(\`\${name}: not a constructor\`);
+              continue;
+            }
+            if (seen.has(Ctor)) continue;
+            seen.add(Ctor);
+            uniqueCount++;
+
+            try {
+              const instance = new (Ctor as new (props?: Record<string, unknown>) => HTMLElement)({});
+              if (!(instance instanceof HTMLElement)) {
+                failures.push(\`\${name}: not an HTMLElement\`);
+              } else if (!instance.outerHTML.includes('is="html-')) {
+                failures.push(\`\${name}: missing customized built-in is="html-..." (\${instance.outerHTML})\`);
+              }
+            } catch (err) {
+              failures.push(\`\${name}: threw \${String(err)}\`);
+            }
+          }
+
+          (window as any).result = {
+            uniqueCount,
+            totalExports: Object.keys(BuiltIns).length,
+            failures,
+            aliasesMatch:
+              BuiltIns.P === BuiltIns.Paragraph &&
+              BuiltIns.H1 === BuiltIns.Heading1 &&
+              BuiltIns.A === BuiltIns.Anchor &&
+              BuiltIns.Ul === BuiltIns.UnorderedList &&
+              BuiltIns.Li === BuiltIns.ListItem &&
+              BuiltIns.Img === BuiltIns.Image &&
+              BuiltIns.Textarea === BuiltIns.TextArea &&
+              BuiltIns.Tr === BuiltIns.TableRow &&
+              BuiltIns.Td === BuiltIns.TableData,
+            registeredInCustomElements:
+              customElements.get('html-div') === BuiltIns.Div &&
+              customElements.get('html-button') === BuiltIns.Button &&
+              customElements.get('html-input') === BuiltIns.Input &&
+              customElements.get('html-li') === BuiltIns.ListItem &&
+              customElements.get('html-a') === BuiltIns.Anchor,
+            nativePrototypes:
+              new BuiltIns.Div() instanceof HTMLDivElement &&
+              new BuiltIns.Button() instanceof HTMLButtonElement &&
+              new BuiltIns.Input() instanceof HTMLInputElement &&
+              new BuiltIns.Anchor() instanceof HTMLAnchorElement &&
+              new BuiltIns.UnorderedList() instanceof HTMLUListElement &&
+              new BuiltIns.ListItem() instanceof HTMLLIElement,
+          };
+        `,
+      });
+
+      const result = await ctx.page.evaluate(() => (window as any).result);
+      assertEquals(result.failures, []);
+      assertEquals(result.uniqueCount, 105);
+      assertEquals(result.totalExports, 150);
+      assertEquals(result.aliasesMatch, true);
+      assertEquals(result.registeredInCustomElements, true);
+      assertEquals(result.nativePrototypes, true);
+    });
+
+    await t.step('Built-ins preserve DOM identity during keyed list reconciliation', async () => {
+      await loadTestPage(ctx.page, {
+        code: `
+          interface Item {
+            id: number;
+            label: string;
+          }
+
+          class BuiltInList extends HTMLPropsMixin(HTMLElement, {
+            items: prop<Item[]>([]),
+          }) {
+            render() {
+              return new Ul({
+                content: this.items.map((item) =>
+                  new Li({
+                    dataset: { key: \`item-\${item.id}\`, itemId: String(item.id) },
+                    textContent: item.label,
+                  })
+                ),
+              });
+            }
+          }
+
+          BuiltInList.define('builtin-keyed-list');
+
+          const list = new BuiltInList({
+            items: [
+              { id: 1, label: 'One' },
+              { id: 2, label: 'Two' },
+              { id: 3, label: 'Three' },
+            ],
+          });
+          document.body.appendChild(list);
+          (window as any).list = list;
+        `,
+      });
+
+      const result = await ctx.page.evaluate(async () => {
+        const list = (window as any).list;
+        const initialLis = Array.from(list.querySelectorAll('li')) as HTMLLIElement[];
+        (initialLis[0] as any).__marker = 'm1';
+        (initialLis[1] as any).__marker = 'm2';
+        (initialLis[2] as any).__marker = 'm3';
+
+        list.items = [
+          { id: 3, label: 'Three Updated' },
+          { id: 1, label: 'One' },
+          { id: 4, label: 'Four' },
+        ];
+        await Promise.resolve();
+
+        const updatedLis = Array.from(list.querySelectorAll('li')) as HTMLLIElement[];
+        return {
+          keys: updatedLis.map((el) => el.dataset.key),
+          itemIds: updatedLis.map((el) => el.dataset.itemId),
+          markers: updatedLis.map((el) => (el as any).__marker ?? 'new'),
+          texts: updatedLis.map((el) => el.textContent),
+          allCustomizedBuiltIns: updatedLis.every((el) => el.outerHTML.includes('is="html-li"')),
+        };
+      });
+
+      assertEquals(result, {
+        keys: ['item-3', 'item-1', 'item-4'],
+        itemIds: ['3', '1', '4'],
+        markers: ['m3', 'm1', 'new'],
+        texts: ['Three Updated', 'One', 'Four'],
+        allCustomizedBuiltIns: true,
+      });
     });
 
     // Cleanup

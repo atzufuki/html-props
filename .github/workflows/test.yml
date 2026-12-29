@@ -1,26 +1,62 @@
 name: Test
+
 on:
   push:
     branches:
-      - "**"
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Set up Deno
         uses: denoland/setup-deno@v2
         with:
-          deno-version: v2.5.2
+          deno-version: v2.x
+
+      - name: Check formatting
+        run: deno fmt --check
+
+      - name: Lint code
+        run: deno lint
+
+      - name: Verify synchronized versions
+        run: deno task version:sync --check
+
+      - name: Typecheck packages
+        run: deno task check
 
       - name: Install Playwright browsers
-        run: deno run -A npm:playwright@1.48.0 install --with-deps chromium
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: npx --yes playwright@1.48.0 install --with-deps chromium
 
-      - name: Test code
+      - name: Run test suite
         run: deno task test
 
-      - name: Test publish
-        run: deno publish --dry-run
+      - name: Dry-run publish all 6 packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pkg in src/signals src/jsx src/core src/built-ins src/create src/layout; do
+            echo "::group::Dry-run publish ${pkg}"
+            (cd "${pkg}" && deno publish --dry-run)
+            echo "::endgroup::"
+          done

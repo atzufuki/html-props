@@ -396,6 +396,146 @@ Deno.test({
       assertEquals(blueStyles.padding, '', 'After switch: padding should be cleared');
     });
 
+    await t.step(
+      'CSS custom properties (--*) are set, updated, restored from defaults, and cleared cleanly',
+      async () => {
+        await ctx.page.reload();
+        await loadTestPage(ctx.page, {
+          code: `
+          class ThemeCard extends HTMLPropsMixin(HTMLElement, {
+            style: {
+              '--surface': 'white',
+              '--accent': 'rebeccapurple',
+              display: 'block',
+            },
+          }) {
+            render() {
+              return null;
+            }
+          }
+          ThemeCard.define('theme-card-css-vars');
+
+          class CssVarHost extends HTMLPropsMixin(HTMLElement, {
+            step: prop<0 | 1 | 2 | 3>(0),
+            tick: prop(0),
+          }) {
+            render() {
+              const boxStyle = this.step === 0
+                ? { '--accent': 'rebeccapurple', '--gap': '12px', color: 'navy' }
+                : this.step === 1
+                ? { '--accent': 'crimson', '--gap': '12px', color: 'navy' }
+                : this.step === 2
+                ? { '--accent': undefined, color: 'navy' }
+                : { color: 'navy' };
+
+              const cardStyle = this.step === 0
+                ? { '--accent': 'teal' }
+                : {};
+
+              return [
+                new Div({
+                  dataset: { key: 'box' },
+                  style: boxStyle,
+                  textContent: \`tick:\${this.tick}\`,
+                }),
+                new ThemeCard({
+                  dataset: { key: 'card' },
+                  style: cardStyle,
+                }),
+              ];
+            }
+          }
+          CssVarHost.define('css-var-host-test');
+
+          const el = new CssVarHost();
+          document.body.appendChild(el);
+          (window as any).testElement = el;
+        `,
+        });
+
+        const result = await ctx.page.evaluate(async () => {
+          const el = (window as any).testElement;
+          const box = el.querySelector("[data-key='box']") as HTMLElement;
+          const card = el.querySelector("[data-key='card']") as HTMLElement;
+
+          const step0 = {
+            boxAccent: box.style.getPropertyValue('--accent'),
+            boxGap: box.style.getPropertyValue('--gap'),
+            boxColor: box.style.color,
+            cardSurface: card.style.getPropertyValue('--surface'),
+            cardAccent: card.style.getPropertyValue('--accent'),
+          };
+
+          // Unrelated re-render should cause zero style attribute mutations on box
+          const obs = new MutationObserver(() => {});
+          obs.observe(box, { attributes: true, attributeFilter: ['style'] });
+          el.tick = 1;
+          await Promise.resolve();
+          const unchangedMutations = obs.takeRecords().length;
+          obs.disconnect();
+
+          // Update --accent on box and restore default --accent on card
+          el.step = 1;
+          await Promise.resolve();
+          const step1 = {
+            sameBox: el.querySelector("[data-key='box']") === box,
+            boxAccent: box.style.getPropertyValue('--accent'),
+            boxGap: box.style.getPropertyValue('--gap'),
+            cardSurface: card.style.getPropertyValue('--surface'),
+            cardAccent: card.style.getPropertyValue('--accent'),
+          };
+
+          // Clear --accent via undefined and omit --gap
+          el.step = 2;
+          await Promise.resolve();
+          const step2 = {
+            boxAccent: box.style.getPropertyValue('--accent'),
+            boxGap: box.style.getPropertyValue('--gap'),
+            boxColor: box.style.color,
+          };
+
+          // Re-set then omit cleanly
+          el.step = 0;
+          await Promise.resolve();
+          el.step = 3;
+          await Promise.resolve();
+          const step3 = {
+            boxAccent: box.style.getPropertyValue('--accent'),
+            boxGap: box.style.getPropertyValue('--gap'),
+            boxColor: box.style.color,
+          };
+
+          return { step0, unchangedMutations, step1, step2, step3 };
+        });
+
+        assertEquals(result.step0, {
+          boxAccent: 'rebeccapurple',
+          boxGap: '12px',
+          boxColor: 'navy',
+          cardSurface: 'white',
+          cardAccent: 'teal',
+        });
+        assertEquals(result.unchangedMutations, 0, 'Unchanged CSS custom properties must not mutate style attribute');
+        assertEquals(result.step1, {
+          sameBox: true,
+          boxAccent: 'crimson',
+          boxGap: '12px',
+          cardSurface: 'white',
+          cardAccent: 'rebeccapurple',
+        });
+        assertEquals(result.step2, {
+          boxAccent: '',
+          boxGap: '',
+          boxColor: 'navy',
+        });
+        assertEquals(result.step3, {
+          boxAccent: '',
+          boxGap: '',
+          boxColor: 'navy',
+        });
+      },
+    );
+
     // Teardown browser
     await teardownBrowser(ctx);
   },

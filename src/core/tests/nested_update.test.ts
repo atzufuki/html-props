@@ -150,6 +150,7 @@ Deno.test({
           const parent = document.createElement("multi-update-parent-test");
           document.body.appendChild(parent);
           (window as any).testElement = parent;
+          (window as any).getParentRenderCount = () => parentRenderCount;
         `,
       });
 
@@ -158,12 +159,18 @@ Deno.test({
       await ctx.page.evaluate(() => new Promise<void>((resolve) => queueMicrotask(() => resolve())));
       await ctx.page.evaluate(() => new Promise<void>((resolve) => queueMicrotask(() => resolve())));
 
-      // Counter should have been incremented by all 3 children
-      const counter = await ctx.page.evaluate(() => {
-        return (window as any).testElement.counter;
-      });
+      // Counter should have been incremented by all 3 children and coalesced into one parent re-render
+      const result = await ctx.page.evaluate(() => ({
+        counter: (window as any).testElement.counter,
+        renderCount: (window as any).getParentRenderCount(),
+      }));
 
-      assertEquals(counter, 3, 'Counter should be 3 after all children incremented it');
+      assertEquals(result.counter, 3, 'Counter should be 3 after all children incremented it');
+      assertEquals(
+        result.renderCount,
+        2,
+        'All 3 child mountedCallback updates should coalesce into 1 parent re-render',
+      );
     });
 
     await t.step('deeply nested child updating ancestor should work', async () => {
@@ -298,6 +305,7 @@ Deno.test({
           const parent = document.createElement("shared-parent-test");
           document.body.appendChild(parent);
           (window as any).testElement = parent;
+          (window as any).getParentRenderCount = () => parentRenderCount;
         `,
       });
 
@@ -305,11 +313,93 @@ Deno.test({
       await ctx.page.evaluate(() => new Promise<void>((resolve) => queueMicrotask(() => resolve())));
       await ctx.page.evaluate(() => new Promise<void>((resolve) => queueMicrotask(() => resolve())));
 
-      const message = await ctx.page.evaluate(() => {
-        return (window as any).testElement.message;
+      const result = await ctx.page.evaluate(() => ({
+        message: (window as any).testElement.message,
+        renderCount: (window as any).getParentRenderCount(),
+      }));
+
+      assertEquals(result.message, 'Hello World', 'Message should be concatenated from both children');
+      assertEquals(result.renderCount, 2, 'Sibling mountedCallback updates should coalesce into 1 parent re-render');
+    });
+
+    await t.step('mountedCallback() ordering stays consistent and coalesces parent + child mutations', async () => {
+      await ctx.page.reload();
+      await loadTestPage(ctx.page, {
+        code: `
+          const events: string[] = [];
+          let parentRenderCount = 0;
+
+          class OrderedParent extends HTMLPropsMixin(HTMLElement, {
+            fromChild: prop("none"),
+            fromParent: prop("none"),
+          }) {
+            mountedCallback() {
+              events.push(\`parent-mounted:\${this.fromChild}\`);
+              this.fromParent = "parent-ready";
+            }
+
+            render() {
+              parentRenderCount++;
+              events.push(\`parent-render:\${this.fromChild}|\${this.fromParent}\`);
+              const wrapper = document.createElement("div");
+              wrapper.dataset.key = "ordered-wrapper";
+              wrapper.textContent = \`\${this.fromChild}|\${this.fromParent}\`;
+
+              const child = new OrderedChild();
+              child.parent = this;
+              child.dataset.key = "ordered-child";
+              wrapper.appendChild(child);
+
+              return wrapper;
+            }
+          }
+          OrderedParent.define("ordered-mount-parent");
+
+          class OrderedChild extends HTMLPropsMixin(HTMLElement, {
+            parent: prop<any>(null),
+          }) {
+            mountedCallback() {
+              events.push("child-mounted");
+              if (this.parent) {
+                this.parent.fromChild = "child-ready";
+              }
+            }
+
+            render() {
+              events.push("child-render");
+              return document.createTextNode("child");
+            }
+          }
+          OrderedChild.define("ordered-mount-child");
+
+          const parent = new OrderedParent();
+          document.body.appendChild(parent);
+          (window as any).testParent = parent;
+          (window as any).getResult = () => ({
+            events: [...events],
+            parentRenderCount,
+            text: parent.querySelector("[data-key='ordered-wrapper']")?.textContent,
+          });
+        `,
       });
 
-      assertEquals(message, 'Hello World', 'Message should be concatenated from both children');
+      await ctx.page.evaluate(() => new Promise<void>((resolve) => queueMicrotask(() => resolve())));
+      await ctx.page.evaluate(() => new Promise<void>((resolve) => queueMicrotask(() => resolve())));
+
+      const result = await ctx.page.evaluate(() => (window as any).getResult());
+      assertEquals(
+        result.parentRenderCount,
+        2,
+        'Child and parent mountedCallback updates should coalesce into 1 re-render',
+      );
+      assertEquals(result.events, [
+        'parent-render:none|none',
+        'child-render',
+        'child-mounted',
+        'parent-mounted:child-ready',
+        'parent-render:child-ready|parent-ready',
+      ]);
+      assertEquals(result.text?.startsWith('child-ready|parent-ready'), true);
     });
 
     // Teardown browser

@@ -1,12 +1,30 @@
 {
   "name": "@html-props/core",
-  "version": "1.0.0-beta.8",
+  "version": "1.0.0-rc.1",
+  "license": "MIT",
   "exports": "./mod.ts",
+  "publish": {
+    "exclude": [
+      "tests"
+    ]
+  },
   "imports": {
-    "@html-props/signals": "jsr:@html-props/signals@^1.0.0-beta.2"
+    "@html-props/signals": "jsr:@html-props/signals@^1.0.0-rc.1"
   },
   "compilerOptions": {
-    "lib": ["deno.ns", "deno.window", "dom", "dom.iterable", "esnext"],
+    "lib": [
+      "deno.ns",
+      "deno.window",
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "strict": true,
+    "strictFunctionTypes": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": false,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": false
   }
 }

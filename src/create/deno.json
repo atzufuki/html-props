@@ -1,20 +1,31 @@
 {
   "name": "@html-props/create",
-  "version": "1.0.0-beta.5",
+  "version": "1.0.0-rc.1",
   "description": "Scaffolding CLI for html-props projects.",
-  "repository": "https://github.com/atzufuki/create-html-props",
+  "repository": "https://github.com/atzufuki/html-props",
+  "license": "MIT",
   "exports": {
     ".": "./mod.ts"
+  },
+  "publish": {
+    "exclude": [
+      "tests"
+    ]
   },
   "bin": {
     "create-html-props": "./mod.ts"
   },
-  "license": "MIT",
   "compilerOptions": {
     "lib": [
       "deno.ns",
       "dom"
     ],
+    "strict": true,
+    "strictFunctionTypes": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": false,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": false
   }
 }

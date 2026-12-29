@@ -28,8 +28,7 @@ export class LandingPage extends HTMLPropsMixin(HTMLElement) {
           fontSize: '0.9rem',
         },
         content: new Span({
-          textContent:
-            '🚀 HTML Props v1 Beta is here! This is a preview release. APIs are stable but subject to feedback.',
+          textContent: '🚀 HTML Props v1.0 is here! Declarative, type-safe Web Components built on native standards.',
           style: { color: 'white' },
         }),
       }),
@@ -114,7 +113,6 @@ import { Div } from '@html-props/built-ins';
 import { Column, Container } from '@html-props/layout';
 
 class CounterButton extends HTMLPropsMixin(HTMLButtonElement, {
-  is: prop('counter-button', { attribute: true }),
   style: {
     backgroundColor: '#a78bfa',
     color: '#13111c',
@@ -168,12 +166,12 @@ CounterApp.define('counter-app');`,
           content: [
             new Typography({
               variant: 'headlineLarge',
-              text: 'Join the HTML Props v1 Beta',
+              text: 'Get Started with HTML Props v1.0',
               align: 'center',
             }),
             new Typography({
               variant: 'bodyLarge',
-              text: 'The v1 Beta is now available. Scaffold a new project or add it to your existing project.',
+              text: 'HTML Props v1.0 is now available. Scaffold a new project or add it to your existing project.',
               color: '#94a3b8',
               align: 'center',
               style: { maxWidth: '600px' },
@@ -184,13 +182,13 @@ CounterApp.define('counter-app');`,
                 crossAxisAlignment: 'center',
                 gap: '1rem',
                 content: [
-                  new InstallBox({ command: 'deno run jsr:@html-props/create@^1.0.0-beta my-app' }),
+                  new InstallBox({ command: 'deno run -A jsr:@html-props/create@^1.0.0 my-app' }),
                   new Typography({
                     variant: 'bodyMedium',
                     text: 'or',
                     color: '#94a3b8',
                   }),
-                  new InstallBox({ command: 'deno add jsr:@html-props/core@^1.0.0-beta' }),
+                  new InstallBox({ command: 'deno add jsr:@html-props/core@^1.0.0' }),
                 ],
               }),
             }),
