@@ -6,7 +6,7 @@ responsive and flexible UIs without writing complex CSS.
 ## Installation
 
 ```bash
-deno add @html-props/layout@^1.0.0
+deno add @html-props/layout@^1.0.0-rc.1
 ```
 
 ## Components
