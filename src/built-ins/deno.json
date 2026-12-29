@@ -1,6 +1,6 @@
 {
   "name": "@html-props/built-ins",
-  "version": "1.0.0-beta.12",
+  "version": "1.0.0-rc.1",
   "license": "MIT",
   "exports": "./mod.ts",
   "publish": {
@@ -9,7 +9,7 @@
     ]
   },
   "imports": {
-    "@html-props/core": "jsr:@html-props/core@^1.0.0-beta.12"
+    "@html-props/core": "jsr:@html-props/core@^1.0.0-rc.1"
   },
   "compilerOptions": {
     "lib": [

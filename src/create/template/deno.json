@@ -4,10 +4,10 @@
     "bundle": "deno bundle --minify --platform browser src/main.ts --output public/bundle.js"
   },
   "imports": {
-    "@html-props/core": "jsr:@html-props/core@^1.0.0-beta.12",
-    "@html-props/signals": "jsr:@html-props/signals@^1.0.0-beta.12",
-    "@html-props/built-ins": "jsr:@html-props/built-ins@^1.0.0-beta.12",
-    "@html-props/layout": "jsr:@html-props/layout@^1.0.0-beta.12"
+    "@html-props/core": "jsr:@html-props/core@^1.0.0-rc.1",
+    "@html-props/signals": "jsr:@html-props/signals@^1.0.0-rc.1",
+    "@html-props/built-ins": "jsr:@html-props/built-ins@^1.0.0-rc.1",
+    "@html-props/layout": "jsr:@html-props/layout@^1.0.0-rc.1"
   },
   "compilerOptions": {
     "lib": [

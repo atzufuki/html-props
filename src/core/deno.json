@@ -1,6 +1,6 @@
 {
   "name": "@html-props/core",
-  "version": "1.0.0-beta.12",
+  "version": "1.0.0-rc.1",
   "license": "MIT",
   "exports": "./mod.ts",
   "publish": {
@@ -9,7 +9,7 @@
     ]
   },
   "imports": {
-    "@html-props/signals": "jsr:@html-props/signals@^1.0.0-beta.12"
+    "@html-props/signals": "jsr:@html-props/signals@^1.0.0-rc.1"
   },
   "compilerOptions": {
     "lib": [
