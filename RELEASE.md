@@ -17,10 +17,14 @@ sync via `deno task version:sync` ([`scripts/sync-versions.ts`](scripts/sync-ver
 | 2     | `@html-props/layout`    | `src/layout`    | `@html-props/core`, `@html-props/signals`                       |
 | 2     | `@html-props/create`    | `src/create`    | None at CLI runtime (scaffolds `src/create/template/deno.json`) |
 
-Non-published workspace/template manifests also kept synchronized by `deno task version:sync`:
+Non-published workspace/template manifests, generated files, and docs also kept synchronized by
+`deno task version:sync`:
 
 - `src/create/template/deno.json` (bundled inside `@html-props/create` as the scaffolded project template)
 - `src/landing/deno.json` (documentation and landing site app)
+- `src/landing/version.ts` (generated version module consumed by `src/landing/views/LandingPage.ts`)
+- Markdown install specifiers (`jsr:@html-props/<pkg>@^<semver>` and `@html-props/<pkg>@^<semver>`) in `README.md`,
+  `docs/{built-ins,create,getting-started,jsx,layout,signals}.md`, and `src/{create,jsx,signals}/README.md`
 - `deno.lock` (workspace lockfile)
 
 All 6 publishable packages declare `"license": "MIT"`, `"strict": true`, consistent compiler options, and pass
@@ -32,7 +36,8 @@ Use [`scripts/sync-versions.ts`](scripts/sync-versions.ts) instead of editing pa
 
 ```bash
 # Bump root deno.json, all 6 packages, internal jsr:@html-props/* ranges,
-# src/create/template/deno.json, src/landing/deno.json, and deno.lock
+# src/create/template/deno.json, src/landing/deno.json, src/landing/version.ts,
+# markdown install commands, and deno.lock
 deno task version:sync 1.0.0
 
 # Verify everything matches root deno.json (used in CI)

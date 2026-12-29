@@ -10,12 +10,18 @@ import { Typography } from '../components/Typography.ts';
 import { AppFooter } from '../components/AppFooter.ts';
 import { AppButton } from '../components/AppButton.ts';
 import { theme } from '../theme.ts';
+import { IS_PRERELEASE, VERSION } from '../version.ts';
 
 export class LandingPage extends HTMLPropsMixin(HTMLElement) {
   render() {
     const isMobile = MediaQuery.isMobile();
     const padding = isMobile ? '2rem 1rem' : '4rem 2rem';
     const sectionPadding = isMobile ? '3rem 1rem' : '6rem 2rem';
+    const releaseLabel = `v${VERSION}`;
+    const prereleaseKind = /-rc(?:[.-]|$)/.test(VERSION) ? 'release candidate' : 'prerelease';
+    const bannerText = IS_PRERELEASE
+      ? `🚀 HTML Props ${releaseLabel} is here! Help us test this ${prereleaseKind}.`
+      : `🚀 HTML Props ${releaseLabel} is here! Declarative, type-safe Web Components built on native standards.`;
 
     return [
       new Container({
@@ -28,7 +34,7 @@ export class LandingPage extends HTMLPropsMixin(HTMLElement) {
           fontSize: '0.9rem',
         },
         content: new Span({
-          textContent: '🚀 HTML Props v1.0 RC1 is here! Try the release candidate and help us polish the final v1.0.',
+          textContent: bannerText,
           style: { color: 'white' },
         }),
       }),
@@ -166,12 +172,13 @@ CounterApp.define('counter-app');`,
           content: [
             new Typography({
               variant: 'headlineLarge',
-              text: 'Get Started with HTML Props v1.0 RC',
+              text: `Get Started with HTML Props ${releaseLabel}`,
               align: 'center',
             }),
             new Typography({
               variant: 'bodyLarge',
-              text: 'HTML Props v1.0-rc.1 is now available. Scaffold a new project or add it to your existing project.',
+              text:
+                `HTML Props ${releaseLabel} is now available. Scaffold a new project or add it to your existing project.`,
               color: '#94a3b8',
               align: 'center',
               style: { maxWidth: '600px' },
@@ -182,13 +189,13 @@ CounterApp.define('counter-app');`,
                 crossAxisAlignment: 'center',
                 gap: '1rem',
                 content: [
-                  new InstallBox({ command: 'deno run -A jsr:@html-props/create@^1.0.0-rc.1 my-app' }),
+                  new InstallBox({ command: `deno run -A jsr:@html-props/create@^${VERSION} my-app` }),
                   new Typography({
                     variant: 'bodyMedium',
                     text: 'or',
                     color: '#94a3b8',
                   }),
-                  new InstallBox({ command: 'deno add jsr:@html-props/core@^1.0.0-rc.1' }),
+                  new InstallBox({ command: `deno add jsr:@html-props/core@^${VERSION}` }),
                 ],
               }),
             }),
