@@ -86,19 +86,21 @@ This repository uses Git Flow with two long-lived branches:
 
 ### Post-Release Smoke Check
 
-After **Publish** completes, verify the published packages from a clean temporary directory:
+After **Publish** completes, verify the published packages from a clean temporary directory (passing
+`--minimum-dependency-age=0` when checking immediately after publishing to bypass Deno's default 24-hour supply-chain
+cooldown):
 
 ```bash
 # 1. Verify CLI scaffolding from JSR
-deno run --reload -A jsr:@html-props/create@<version> smoke-app
+deno run --minimum-dependency-age=0 --reload -A jsr:@html-props/create@<version> smoke-app
 cd smoke-app
 
 # 2. Verify CLI-safe packages at runtime in Deno
-deno eval --reload "import '@html-props/signals'; import '@html-props/core'; import 'jsr:@html-props/jsx@<version>/jsx-runtime'; console.log('OK')"
+deno eval --minimum-dependency-age=0 --reload "import '@html-props/signals'; import '@html-props/core'; import 'jsr:@html-props/jsx@<version>/jsx-runtime'; console.log('OK')"
 
 # 3. Verify browser packages via typecheck (DOM globals are not defined in Deno CLI runtime)
-deno check --reload src/main.ts
-deno check --reload jsr:@html-props/built-ins@<version> jsr:@html-props/layout@<version>
+deno check --minimum-dependency-age=0 --reload src/main.ts
+deno check --minimum-dependency-age=0 --reload jsr:@html-props/built-ins@<version> jsr:@html-props/layout@<version>
 ```
 
 ## 4. One-Time GitHub & JSR Repository Setup
