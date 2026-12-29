@@ -6,7 +6,7 @@ Use JSX syntax for templating in your components. `@html-props/jsx` supports bot
 ## Installation
 
 ```bash
-deno add jsr:@html-props/jsx@^1.0.0
+deno add jsr:@html-props/jsx@^1.0.0-rc.1
 ```
 
 ## Configuration
