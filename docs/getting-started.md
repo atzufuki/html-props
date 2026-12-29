@@ -33,13 +33,13 @@ You can install `@html-props/core` via JSR or import it directly from a CDN.
 ## Using Deno
 
 ```bash
-deno add @html-props/core@^1.0.0
+deno add @html-props/core@^1.0.0-rc.1
 ```
 
 ## Using npm
 
 ```bash
-npx jsr add @html-props/core@^1.0.0
+npx jsr add @html-props/core@^1.0.0-rc.1
 ```
 
 ## CDN (ES Modules)
