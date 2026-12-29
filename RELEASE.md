@@ -70,8 +70,10 @@ This repository uses Git Flow with two long-lived branches:
 3. **Review and merge the Release PR into `main`:** Wait for CI checks on the PR to pass, review the diff, and merge
    `release/<version>` into `main` (prefer a merge commit so `main` history back-merges cleanly into `develop`).
 4. **Publish a GitHub Release:** Create and publish a GitHub Release on `main` with tag `v<version>` (matching the
-   version in `deno.json`). Publishing the release triggers the **Publish** workflow
-   ([`.github/workflows/publish.yml`](.github/workflows/publish.yml)):
+   version in `deno.json`). **Must be published by a `@html-props` JSR scope member (e.g. `atzufuki`), not a bot** —
+   otherwise JSR OIDC rejects publishing with `actorNotScopeMember`. When using an assistant/orchestrator, have it
+   prepare a pre-filled `/releases/new?...` URL and publish the release manually. Publishing the release triggers the
+   **Publish** workflow ([`.github/workflows/publish.yml`](.github/workflows/publish.yml)):
    - **`verify` job:** Validates the `v<semver>` tag, checks that the tagged commit is an ancestor of `origin/main`,
      verifies synchronized versions (`deno task version:sync --check`), and runs fmt, lint, typecheck, Playwright tests,
      and all-6-package `deno publish --dry-run`.
